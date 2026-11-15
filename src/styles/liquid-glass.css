@@ -1,0 +1,316 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Strictly lock root to prevent any window scrolling */
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Liquid Glass Tokens */
+.liquid-glass {
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(48px) saturate(190%);
+  -webkit-backdrop-filter: blur(48px) saturate(190%);
+  border: 0.8px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.06), inset 0 1.5px 0.5px rgba(255, 255, 255, 0.85);
+}
+
+.liquid-glass-extreme {
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(64px) saturate(200%);
+  -webkit-backdrop-filter: blur(64px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 40px 90px rgba(15, 23, 42, 0.12), 0 12px 32px rgba(15, 23, 42, 0.05), inset 0 2px 1px rgba(255, 255, 255, 0.95);
+}
+
+.liquid-glass-subtle {
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 0.5px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.02), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.liquid-toggle {
+  width: 44px;
+  height: 24px;
+  border-radius: 9999px;
+  position: relative;
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.liquid-toggle-knob {
+  width: 20px;
+  height: 20px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.toggle-active {
+  background-color: #00D856 !important;
+  box-shadow: 0 0 14px rgba(0, 216, 86, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.toggle-active .liquid-toggle-knob {
+  transform: translateX(20px);
+}
+
+.toggle-inactive {
+  background-color: rgba(140, 140, 150, 0.28);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tauri window drag region */
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-tauri-drag-region] button,
+[data-tauri-drag-region] input,
+[data-tauri-drag-region] textarea,
+[data-tauri-drag-region] select,
+[data-tauri-drag-region] [role="button"],
+[data-tauri-drag-region] a,
+[data-no-drag] {
+  -webkit-app-region: no-drag;
+}
+
+/* GPU-Accelerated Reasoning Slider Gradient Flow (0% CPU, Butter-Smooth 120fps) */
+@keyframes gpuFluidFlow {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.gpu-fluid-wave {
+  width: 200%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  animation: gpuFluidFlow 6s linear infinite;
+}
+
+@keyframes starTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes starTwinkleAndFloat {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(0.8) translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.4) translate3d(3px, 0, 0);
+  }
+}
+
+/* ==========================================================================
+   iOS Spring Dynamics & Apple Haptic Interactive Feedback
+   ========================================================================== */
+
+:root {
+  --ease-ios-spring: cubic-bezier(0.32, 1.25, 0.38, 1);
+  --ease-ios-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-ios-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ios-snap: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+/* Interactive Spring Feedback on Touch & Click */
+.ios-spring-press {
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 0.18s ease;
+  will-change: transform;
+}
+
+.ios-spring-press:hover {
+  transform: translateY(-0.5px) scale(1.02);
+}
+
+.ios-spring-press:active {
+  transform: translateY(1px) scale(0.93);
+  transition-duration: 0.08s;
+}
+
+.ios-spring-press-subtle {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+              opacity 0.18s ease,
+              background-color 0.18s ease;
+  will-change: transform;
+}
+
+.ios-spring-press-subtle:active {
+  transform: scale(0.95);
+  transition-duration: 0.08s;
+}
+
+.ios-spring-button {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 0.18s ease,
+              border-color 0.18s ease;
+  will-change: transform;
+}
+
+.ios-spring-button:hover {
+  transform: translateY(-1px) scale(1.015);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+}
+
+.ios-spring-button:active {
+  transform: translateY(0.5px) scale(0.95);
+  transition-duration: 0.08s;
+}
+
+.ios-spring-card {
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.2s ease,
+              background-color 0.2s ease;
+  will-change: transform;
+}
+
+.ios-spring-card:hover {
+  transform: translateY(-1.5px) scale(1.008);
+}
+
+.ios-spring-card:active {
+  transform: translateY(0.5px) scale(0.98);
+  transition-duration: 0.1s;
+}
+
+/* iOS Spring Pop-in Animation for Popovers */
+@keyframes iosSpringPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(10px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.025) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ios-spring-pop {
+  animation: iosSpringPopIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: top right;
+}
+
+.ios-spring-pop-bottom {
+  animation: iosSpringPopIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: bottom right;
+}
+
+/* iOS Modal Spring Animation */
+@keyframes iosModalSpringIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(16px);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.018) translateY(-3px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ios-modal-spring {
+  animation: iosModalSpringIn 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+/* iOS Message Bubble Spring Pop */
+@keyframes iosMessageBubbleSpring {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(14px);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.012) translateY(-1.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ios-message-spring {
+  animation: iosMessageBubbleSpring 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+/* Global "liquid glass" switch from settings: disable blur without changing layout. */
+[data-liquid-glass="off"] .liquid-glass,
+[data-liquid-glass="off"] .liquid-glass-extreme {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+
+/* Broaden the liquid glass switch to Tailwind backdrop utilities too. */
+[data-liquid-glass="off"] [class*="backdrop-blur"],
+[data-liquid-glass="off"] [class*="backdrop-filter"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
