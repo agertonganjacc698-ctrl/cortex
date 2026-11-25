@@ -4,7 +4,7 @@
 
 ## 当前结论
 
-- 当前执行 [BRAND-01](tasks/BRAND-01-cortex-naming.md)：按用户 D013 统一 Cortex 自有源码、开发入口和文档命名，保留第三方底层、协议与版权；分支 `codex/cortex-branding`，基线 `e5e1716`。实现与本地审查完成，构建器/准备脚本 12/12、核心 645/645、额外工作流 7/7；待远端 CI。见 [执行记录](reports/BRAND-01-2026-11-26.md)。
+- [BRAND-01](tasks/BRAND-01-cortex-naming.md) 实现与回归完成：按用户 D013 统一 Cortex 自有源码、开发入口和文档命名，保留第三方底层、协议与版权。代码提交 `8e033d8` 的 [远端 CI](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45663062453) 全部通过：构建器/准备脚本 12/12，runtime 与前端构建通过，核心 643 通过、2 个 macOS 专项跳过、0 失败；本机核心 645/645、额外工作流 7/7。交付为 [PR #2](https://github.com/agertonganjacc698-ctrl/cortex/pull/2)，最新提交检查及合并记录以该 PR 为准；用户尚未签收，产品候选另验。见 [执行记录](reports/BRAND-01-2026-11-26.md)。
 
 - **私有 GitHub 已接入**：[agertonganjacc698-ctrl/cortex](https://github.com/agertonganjacc698-ctrl/cortex)。初始工程提交 `bc6f2bfc0223be3688ac7a5d0618987f25297422` 已上传 main，独立读回 SHA 与 private 属性。
 - **远端 ci-gate 已通过**：[run 45656801531](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45656801531)。锁定依赖、runtime 准备/构建、前端构建通过；Ubuntu 核心测试 643 通过、2 个 macOS 专项跳过、0 失败。macOS 本地同版 645/645，runtime 准备 3/3。完整核验见 [远端核验报告](reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。
@@ -19,7 +19,7 @@
 
 | 任务 | 状态 | 负责人/窗口 | 依赖 | 本轮实际进展 / 下一步 |
 | --- | --- | --- | --- | --- |
-| [BRAND-01 Cortex 自有命名](tasks/BRAND-01-cortex-naming.md) | `review_ready` | 总控；cortex_branding_code / GPT-6.1 Terra High | GitHub main e5e1716 | 实现及本地检查通过；PR 远端 CI 待验，未替代产品候选或用户签收。 |
+| [BRAND-01 Cortex 自有命名](tasks/BRAND-01-cortex-naming.md) | `review_ready` | 总控；cortex_branding_code / GPT-6.1 Terra High | GitHub main e5e1716 | 实现、本地审查和远端构建/回归通过，交付 PR #2；未替代产品候选或用户签收。 |
 | [ENG-GITHUB 私有工程管理](tasks/ENG-platforms.md) | `review_ready` | 总控；6.1 Terra High 执行窗口 | 私有库与基础 CI 已验证 | 上传与远端 CI 完成；套餐不支持强制保护，限制已记录。文档 PR 同步最终状态；未代替用户签收。 |
 | 规划与文档治理 | `review_ready` | 总控 | 用户已授权 | 产品决定保持；工程规范、范围变化、验证与交接已更新。 |
 | [V01 当前内容基线与构建输入](tasks/V01-baseline.md) | `ready` | 未派发；执行模型 GPT-6.1 Terra High | ENG 的内容接管成果 | 复用源码备份、CI runtime 准备与首次提交；完整原生输入、资源与候选仍待核验。 |
