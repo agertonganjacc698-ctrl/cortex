@@ -17,3 +17,9 @@ Codex 仅在已授权调用时从固定 `~/.codex/auth.json` 读取经过非链�
 冻结源码 SHA-256：Core `2f9b27c1777178167c91a3affd36b294e57eab2e1216e056eb34b805b3e7e557`；Subagent `590b827db24a3e5fd2cdccb278324b390029a083c73163beb723812cefacaf1b`；external-agents `371b0e2ccce7b4e206e598f6e55655c1f9ec68e47273dbb9a8e9134f68d7617d`；external-agent-protocols `66336909b53397b6d1bbf2052b8558515916532321ad1528e9b63f8a8b4b4ff1`。
 
 未完成：真实桌面/真实模型/真实外部 CLI、最终同版 stage、profile E2E、其他平台、进程后代主动脱离进程组的可靠清理，及用户对登录兼容的选择。测试临时合成 HOME 与探针文件保留系统临时目录；正常执行的 Core/子进程已由各测试终止，未操作用户现有服务。不要把此报告作为 F03 完成或用户接受。
+
+## 2026-11-26 CI fixture 修复
+
+HEAD `5a7f54180203a550e5fc898260193ca45c168651` 的 Linux CI 失败日志显示，外部 Agent fixture 把 `TMPDIR` 设置为合成 `HOME`，导致宿主拒绝临时目录重叠；host-scope fixture 同样在 engine 启动前超时。现将 host-scope、host-goal、external 三组 fixture 的合成 HOME、TMPDIR 和工作区放在独立兄弟目录，不改生产隔离。外部非 macOS 分支新增假 runner 启动标记不存在的断言，并保留系统不支持和零副作用检查。
+
+macOS 实际运行 `node --test scripts/test-f03-host-scope.mjs scripts/test-f03-host-goal.mjs scripts/test-f03-external-sandbox.mjs`：退出 0，3/3；相关文件 `git diff --check` 通过。本机为 Darwin，未发现 Docker、Podman 或 Colima，Linux 修复尚未在 Linux 实际验证，须等待同版 CI。未更改产品源码、真实模型或凭据；测试合成目录留在系统临时目录，测试启动的 Core 已终止。

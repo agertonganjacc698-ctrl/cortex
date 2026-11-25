@@ -1183,11 +1183,14 @@ export async function verifyRun(run, options = {}) {
   const failed = checks.filter((check) => check.status === 'failed').length;
   const manual = checks.filter((check) => check.status === 'manual').length;
   const blocked = checks.filter((check) => check.status === 'blocked').length;
+  // A missing artifact cannot make a permission/platform block repairable by
+  // another model task. Preserve every check, but park the run until the
+  // blocking condition is resolved.
   const status =
-    failed > 0
-      ? 'failed'
-      : blocked > 0
-        ? 'blocked'
+    blocked > 0
+      ? 'blocked'
+      : failed > 0
+        ? 'failed'
         : manual > 0
           ? 'manual'
           : 'passed';
@@ -1242,10 +1245,10 @@ export function applyManualReview(run, input = {}) {
   const manual = checks.filter((check) => check.status === 'manual').length;
   const blocked = checks.filter((check) => check.status === 'blocked').length;
   const status =
-    failed > 0
-      ? 'failed'
-      : blocked > 0
-        ? 'blocked'
+    blocked > 0
+      ? 'blocked'
+      : failed > 0
+        ? 'failed'
         : manual > 0
           ? 'manual'
           : 'passed';

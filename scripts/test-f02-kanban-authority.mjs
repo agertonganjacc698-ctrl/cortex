@@ -37,13 +37,14 @@ test('reassignment invalidates old scope rather than letting it revive',()=>{
 
 test('Core blocks old card before spawn, then scoped authorization permits only that card', {timeout:25000}, async()=>{
  const {spawn}=await import('node:child_process');const {default:net}=await import('node:net');
- const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cortex-f02-board-core-')));
+ const fixture=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cortex-f02-board-core-')));
+ const home=path.join(fixture,'home'),workspace=path.join(fixture,'work'),tmp=path.join(fixture,'tmp');for(const dir of [home,workspace,tmp])fs.mkdirSync(dir);
  const state=path.join(home,'.cortex');const store=createKanbanStore({stateDir:state});
  const old=store.createTask({title:'legacy fixture',assignee:'default'});store.close();
  const marker=path.join(home,'spawn.jsonl'), engine=path.join(home,'engine.mjs');
  fs.writeFileSync(engine,`import fs from 'node:fs'; import readline from 'node:readline';\nfs.appendFileSync(${JSON.stringify(marker)},JSON.stringify({mode:process.env.CORTEX_RUN_APPROVAL_MODE,boundary:JSON.parse(process.env.CORTEX_HANDOFF_CONSTRAINT_JSON||'{}')})+'\\n');\nreadline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.type==='prompt'){process.stdout.write(JSON.stringify({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'fixture'}]}})+'\\n');process.stdout.write(JSON.stringify({type:'agent_settled'})+'\\n')}});\n`);
  const listener=net.createServer();await new Promise(ok=>listener.listen(0,'127.0.0.1',ok));const port=listener.address().port;await new Promise(ok=>listener.close(ok));
- const base=`http://127.0.0.1:${port}`, env={PATH:process.env.PATH,HOME:home,TMPDIR:home,CORTEX_PORT:String(port),CORTEX_ENGINE_ENTRY:engine,CORTEX_NODE_BIN:process.execPath,CORTEX_KANBAN_AUTOSTART:'0',F02_MARKER:marker};
+ const base=`http://127.0.0.1:${port}`, env={PATH:process.env.PATH,HOME:home,TMPDIR:tmp,CORTEX_WORKSPACE:workspace,CORTEX_PORT:String(port),CORTEX_ENGINE_ENTRY:engine,CORTEX_NODE_BIN:process.execPath,CORTEX_KANBAN_AUTOSTART:'0',F02_MARKER:marker};
  const core=spawn(process.execPath,['server/cortex-core.mjs'],{cwd:process.cwd(),env,stdio:'ignore'});
  const delay=ms=>new Promise(ok=>setTimeout(ok,ms));const wait=async fn=>{for(let i=0;i<200;i++){const v=await fn();if(v)return v;await delay(30)}throw Error('Core fixture timeout')};
  try{

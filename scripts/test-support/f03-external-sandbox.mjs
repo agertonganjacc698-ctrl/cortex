@@ -18,6 +18,6 @@ export function fixtureExternalSandbox(trustedReadFiles = []) {
         trustedReadFiles: [fs.realpathSync(process.execPath), ...trustedReadFiles.map((file) => fs.realpathSync(file))], sensitiveFiles: [],
       }, cleanup() {} };
     },
-    cleanup() { fs.rmSync(base, { recursive: true, force: true }); },
+    cleanup() { fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); },
   };
 }

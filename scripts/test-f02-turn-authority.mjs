@@ -12,8 +12,9 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn) { for (let i = 0; i < 300; i++) { const result = fn(); if (result) return result; await pause(30); } throw Error('fixture timed out'); }
 async function port() { const s = net.createServer(); await new Promise(resolve => s.listen(0, '127.0.0.1', resolve)); const n = s.address().port; await new Promise(resolve => s.close(resolve)); return n; }
 test('old interactive turn leases cannot revive on the reused engine', {timeout:30000}, async () => {
- const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cortex-f02-turn-')));
- const workspace = path.join(home,'work'); fs.mkdirSync(workspace);
+ const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cortex-f02-turn-')));
+ const home = path.join(fixture,'home'), workspace = path.join(fixture,'work'), tmp = path.join(fixture,'tmp');
+ for (const dir of [home, workspace, tmp]) fs.mkdirSync(dir);
  const store = createRunStore(path.join(home, '.cortex'));
  const seeded = createRunRecord({id:'goal-B',mode:'goal',prompt:'synthetic B',profileId:'default',sessionId:'chat-B',workspacePath:workspace,goalExecutionScope:{permissionMode:'smart',workspacePath:workspace}});
  store.createRun({...seeded,status:'paused'});
@@ -22,7 +23,7 @@ test('old interactive turn leases cannot revive on the reused engine', {timeout:
  fs.writeFileSync(path.join(home,'.cortex','approval-mode'),'full\n');
  const marker = path.join(home,'turns.jsonl'); const release = path.join(home,'release'); const releaseB = path.join(home,'release-B'); const engine = path.join(home,'engine.mjs');
  fs.writeFileSync(engine, `import fs from 'node:fs'; import readline from 'node:readline';\nlet scope; const log=o=>fs.appendFileSync(${JSON.stringify(marker)},JSON.stringify(o)+'\\n'); const out=o=>process.stdout.write(JSON.stringify(o)+'\\n');\n${FAKE_TURN_SCOPE_HANDLER}\nreadline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line); if(m.type==='cortex_set_turn_scope'&&m.turnId==='turn-noack')return; if(m.type==='cortex_set_turn_scope'&&scope)throw Error('new turn before prior scope clear'); if(acceptTurnScope(m,out)){if(m.type==='cortex_set_turn_scope'&&process.env.CORTEX_TURN_ID===m.turnId)scope=m;else if(m.type==='cortex_clear_turn_scope'&&!process.env.CORTEX_TURN_ID)scope=undefined;return;} if(m.type==='prompt'){if(!scope)throw Error('prompt before task scope');log({turnId:scope.turnId,internal:scope.internalToken,capability:scope.capabilityToken,browser:scope.browserToken}); if(scope.turnId==='turn-A'||scope.turnId==='turn-B'){const file=scope.turnId==='turn-A'?${JSON.stringify(release)}:${JSON.stringify(releaseB)};const timer=setInterval(()=>{if(!fs.existsSync(file))return;clearInterval(timer);out({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'ok'}]}});out({type:'agent_settled'});},20);} }});\n`);
- const n=await port(),base=`http://127.0.0.1:${n}`; const env={PATH:process.env.PATH,HOME:home,TMPDIR:home,CORTEX_PORT:String(n),CORTEX_WORKSPACE:workspace,CORTEX_ENGINE_ENTRY:engine,CORTEX_NODE_BIN:process.execPath,CORTEX_KANBAN_AUTOSTART:'0'};
+ const n=await port(),base=`http://127.0.0.1:${n}`; const env={PATH:process.env.PATH,HOME:home,TMPDIR:tmp,CORTEX_PORT:String(n),CORTEX_WORKSPACE:workspace,CORTEX_ENGINE_ENTRY:engine,CORTEX_NODE_BIN:process.execPath,CORTEX_KANBAN_AUTOSTART:'0'};
  const core=spawn(process.execPath,['server/cortex-core.mjs'],{cwd:process.cwd(),env,stdio:'ignore'}); let ws;
  try {
   await waitFor(()=>fs.existsSync(path.join(home,'.cortex/runtime/workbench-ui.token')));

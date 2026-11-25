@@ -6,7 +6,7 @@
 | --- | --- |
 | F01 | 工程提交 `73af954`；总控最终核心 708/708、执行者前端/Rust 检查通过。原生通道未验，见 F01-control-review。 |
 | F02 | 代码工程已接受，详见下方集成节点。首轮审计中总控拦下直接聊天 Profile 放宽绕过创建时上限、聊天模式改动写回全局默认等缺口，执行窗口补修；私有 RPC/扩展/新增 Kanban 授权已有同版构建与760项核心回归；F03接入后仍需复验。 |
-| F03 | macOS 进程边界可行性验证中。仅路径 deny 的原型不合格；信号、环境、继承 FD、Mach/AppleEvents 与各执行入口必须有实际证据。未实现交付，不关闭 P0。 |
+| F03 | macOS 支持执行面已接线并有实际证据；原账号登录/MCP/部分扩展兼容及脱组后代撤销仍未解决。未接受整体交付，不关闭 P0，最新证据见下文。 |
 | F04 | 工程提交 `0def385`；总控 26/26 保存与相关回归，见 F04-control-review。UI/剪贴板/候选未验，F08 权威提交另项。 |
 | F05 | 总控接受代码工程范围：只读审查 IO/备份/恢复/上层错误传播，独立 `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-f05-storage.mjs scripts/test-f05-core.mjs` 退出 0，9/9，日志 `/tmp/cortex-f05-root-review.log`。三类结构与故障 helper、真实 Core 会话/runs 错误及映射生产消费已测；实际 OS 权限/三类各自断电、Bot stable alias 完整链未验。旧 Bot scratch 夹具按 V04 的缺历史来源证据单列，不是新回归，也不放宽跨工作区恢复。 |
 | F06 | 总控在首轮交付后复现重新规划绕过 unknown：`scripts/test-f06-replan-guard.mjs` 初次返回 200/planning，日志 `/tmp/cortex-f06-root-replan-before.log`。已退回补修，目标/计划修订、规划落盘保护同一未知记录；补修后已由总控复验并接受代码工程范围，详见下方集成节点。 |
@@ -49,3 +49,15 @@ macOS受限工具、宿主范围、实际Core→RPC→desktop runtime的文件/s
 **反证没有删除：** 总控在env -i与合成HOME重跑 `scripts/test-f03-tool-sandbox.mjs`，14项中13通过、1失败，退出1；`/tmp/cortex-f03-root-sandbox.log`证明engine被强杀后setsid后代可继续写原workspace，同时独立断言仍拒绝其host secret/Core口访问。该专用脚本要求隔离环境且包含未满足的生命周期验收，未混入普通CI使绿色数目掩盖其失败；F03明确不接受整体交付。此次没有删除/放松该断言，没有把不支持能力记为成功。
 
 当前不合并PR、不发布、不把安全降级视作保住全部原链路。外部原登录取舍等待用户答复；MCP/扩展兼容与脱组/临时凭据崩溃生命周期继续按窄卡处理。既有三模式、Profile专家分工、Subagent、Bot条件后台、旧存储语义不改产品决定。回退仅针对本轮候选，不能恢复匿名管理入口或裸工具执行；默认保留当前已安装App和主分支。
+
+## F03 远端失败、真实逻辑补修与最新本机复验
+
+代码节点 `5a7f54180203a550e5fc898260193ca45c168651` 已在私有 PR4 读回。[CI 45715401948](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45715401948) 的构建守卫、运行时准备、前端构建通过，Ubuntu核心751通过/10失败/21平台专项跳过，日志 `/tmp/cortex-f03-ci-failed.log`。不能引用此前绿CI覆盖这次失败。
+
+- 子窗口修正实际测试环境：synthetic HOME/work/TMPDIR 分开，保留宿主拒绝重叠目录的生产逻辑；非macOS真实执行路径明确断言不支持和零spawn/副作用，macOS合法成功断言全部保留。未通过整文件skip或删断言制造绿灯。详见F16与F03-external-agent-sandbox报告；执行者macOS分别14/14、3/3。
+- 总控复现另一项真实逻辑缺陷：验收中同时有权限/平台阻塞和缺失文件时，聚合状态此前优先failed，Goal又调一次模型修复。新增有实际executor的反例修复前为2次模型任务而非1次（`/tmp/cortex-f03-mixed-block-before.log`）；只调整run-verifier聚合和人工复核的blocked优先级，保留失败与待人工项证据，不改原Goal规划/批准语义。同步旧聚合测试的新预期并保留全部分项断言，新增验证无修复任务、correctionCycles=0，最终定向61/61（`/tmp/cortex-f03-mixed-block-confirmed.log`）。这不是放宽验收标准。
+- 总控第一次完整重跑783项遇到一个假CLI退出期间临时目录清理的ENOTEMPTY竞态（`/tmp/cortex-f03-ci-root-core.log`）。仅给fixture临时目录删除使用与既有测试相同的有界重试（10次、50ms），不吞异常、不改生产收尾；最终完整回归 **783项：782通过/1非macOS专项跳过/0失败**，48.2秒，日志 `/tmp/cortex-f03-ci-root-core-confirmed.log`。
+- 最新隔离资源 `/tmp/cortex-f03-desktop-stage-ci` 重新stage且`--check`通过，65 Core/16扩展/84引擎文件、Node26 arm64，未打入凭据/缓存。日志 `/tmp/cortex-f03-stage-ci.log`、`/tmp/cortex-f03-stage-ci-check.log`。内置 `core/desktop-build-manifest.json` SHA `badbce5f7aa18bb73025af9a93d857af264c124ce23e1258b881d312f38e1b6b`；源码与stage的run-verifier均为 `f7810316a1688205aa285295cba9bdb196a81012534faf164135ef79d74c56f9`。Core/engine/helper字节未改；旧final2不包含这次verifier修复，不冒称最新整包运行。
+- client补充独立进程生命周期反例和本机SDK实测：引擎死后脱组后代仍可写原工作区、访问原获授权开发端口；宿主secret/Core排除仍生效。kqueue NOTE_TRACK实际ENOTSUP，普通NOTE_FORK无子PID；禁止fork会破坏正常命令。因此不能把PPID轮询、禁fork或未获授权的平台API当已解决，不引入新的通用框架。两个合成probe和证据保留，原13/1失败断言未删除；详见F03-client-progress。
+
+本次生产补修仅run-verifier，其他为测试环境、独立probe和交接。当前仍不接受F03整体，不合并/发布，不清理用户数据或调用真实模型；下一步先确认本修正版远端CI，再依据原链路要求解决兼容与生命周期，不能擅自接受外部账号登录/MCP降级。

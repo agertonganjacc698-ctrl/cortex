@@ -635,8 +635,13 @@ rl.on('line', async (line) => {
 
     // Case 6: Ordinary default Main Agent directly calling authorized external Agent STILL succeeds!
     const mainOut = await runTurn('default', 'sess-default-r2', defaultWs, '[MAIN_AGENT_DIRECT_EXT]');
-    assert.match(mainOut, /MAIN_EXT:200:MOCK_ACP_MAIN_OK/, `Main Agent direct external call must succeed, got: ${mainOut}`);
-    assert.equal(countLines(acpSpawnLog), 1, 'Main Agent spawned Mock ACP once');
+    if (process.platform === 'darwin') {
+      assert.match(mainOut, /MAIN_EXT:200:MOCK_ACP_MAIN_OK/, `Main Agent direct external call must succeed, got: ${mainOut}`);
+      assert.equal(countLines(acpSpawnLog), 1, 'Main Agent spawned Mock ACP once');
+    } else {
+      assert.match(mainOut, /MAIN_EXT:409:受限工具隔离当前仅支持已验证的 macOS 环境/, 'unsupported platform must fail closed explicitly');
+      assert.equal(countLines(acpSpawnLog), 0, 'unsupported platform must not spawn ACP');
+    }
     assert.equal(countLines(cliLog), 0, 'fake CLI binaries still 0');
   } finally {
     try { ws?.close(); } catch {}

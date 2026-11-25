@@ -10,9 +10,9 @@ import { createRunRecord, createRunStore } from '../server/run-store.mjs';
 import { registerTestCore, testCoreFetch } from './test-support/core-auth.mjs';
 
 test('replanning cannot erase an unresolved effect through revise or clarify', { timeout: 20000 }, async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f06-replan-'));
-  const workspace = path.join(home, 'workspace');
-  fs.mkdirSync(workspace);
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f06-replan-')));
+  const home = path.join(fixture, 'home'), workspace = path.join(fixture, 'workspace'), tmp = path.join(fixture, 'tmp');
+  for (const dir of [home, workspace, tmp]) fs.mkdirSync(dir);
   const engine = path.join(home, 'fake-engine.mjs');
   fs.writeFileSync(engine, 'setTimeout(() => process.exit(0), 500);\n');
   const store = createRunStore(path.join(home, '.cortex'));
@@ -48,7 +48,7 @@ test('replanning cannot erase an unresolved effect through revise or clarify', {
   const base = `http://127.0.0.1:${port}`;
   registerTestCore(base, home);
   const child = spawn(process.execPath, ['server/cortex-core.mjs'], {
-    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(port),
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(port),
       CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' },
     stdio: 'ignore',
   });

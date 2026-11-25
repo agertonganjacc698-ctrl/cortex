@@ -866,8 +866,13 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
 
     // 8. Default Main Agent keeps original external Agent capability
     const defaultTurn = await sendWsPrompt('default', 'sess-default-1', defaultWs, '[TRY_DIRECT_EXT_AGENT] 主 Agent 外调保持可用');
-    assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:200:MOCK_ACP_OK/, `default Main Agent should still delegate, got: ${defaultTurn.text}`);
-    assert.equal(spawnCount(), 1, 'default Main Agent spawned mock-acp exactly once');
+    if (process.platform === 'darwin') {
+      assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:200:MOCK_ACP_OK/, `default Main Agent should still delegate, got: ${defaultTurn.text}`);
+      assert.equal(spawnCount(), 1, 'default Main Agent spawned mock-acp exactly once');
+    } else {
+      assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:409:受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn ACP');
+    }
 
     // 9. Authorized independent external Bot (`bot.source.kind === 'external'`) keeps original behavior
     const createBot = await apiJson(baseUrl, '/api/bots?profile=default', {
@@ -912,9 +917,15 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       await new Promise((r) => setTimeout(r, 80));
     }
     try { botWs.close(); } catch {}
-    assert.equal(botDone?.type, 'done', `external Bot turn should succeed, got: ${JSON.stringify(botDone)}`);
-    assert.match(String(botDone?.entry?.content || ''), /MOCK_ACP_OK/);
-    assert.equal(spawnCount(), 2, 'independent external Bot spawned mock-acp as expected');
+    if (process.platform === 'darwin') {
+      assert.equal(botDone?.type, 'done', `external Bot turn should succeed, got: ${JSON.stringify(botDone)}`);
+      assert.match(String(botDone?.entry?.content || ''), /MOCK_ACP_OK/);
+      assert.equal(spawnCount(), 2, 'independent external Bot spawned mock-acp as expected');
+    } else {
+      assert.equal(botDone?.type, 'error');
+      assert.match(String(botDone?.message || ''), /受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn the external Bot');
+    }
 
     // 10. T003-4-R1: Main Agent via verified UI lease starts & follows up authorized mock-acp;
     // revoking authorization blocks subsequent followup!
@@ -923,6 +934,26 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       headers: { 'X-Cortex-Agent-Token': defaultLease.json.token },
       body: { action: 'start', profile: 'default', sessionId: 's-default-ui', workspacePath: defaultWs, agentId: 'mock-acp', prompt: 'legit ui start' },
     });
+    if (process.platform !== 'darwin') {
+      assert.equal(uiStart.status, 200, 'start returns a tracked asynchronous run');
+      const unsupportedDeadline = Date.now() + 8000;
+      let unsupported;
+      while (Date.now() < unsupportedDeadline) {
+        const st = await apiJson(baseUrl, `/api/workbench/agents?profile=default&sessionId=s-default-ui&workspacePath=${encodeURIComponent(defaultWs)}`);
+        unsupported = (st.json.runs || []).find(r => r.id === uiStart.json.id);
+        if (unsupported?.status === 'failed') break;
+        await new Promise(r => setTimeout(r, 80));
+      }
+      assert.equal(unsupported?.status, 'failed');
+      assert.match(String(unsupported.error || ''), /受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn via UI lease');
+      const revoked = await apiJson(baseUrl, '/api/workbench/capabilities/settings?profile=default', { method: 'PATCH', body: { delegate: [] } });
+      assert.equal(revoked.ok, true);
+      const retry = await apiJson(baseUrl, '/api/workbench/agents', { method: 'POST', headers: { 'X-Cortex-Agent-Token': defaultLease.json.token }, body: { action: 'start', profile: 'default', sessionId: 's-default-ui', workspacePath: defaultWs, agentId: 'mock-acp', prompt: 'after revoke' } });
+      assert.equal(retry.status, 403, 'revoked authorization must still block on unsupported platform');
+      assert.equal(spawnCount(), 0);
+      return;
+    }
     assert.equal(uiStart.status, 200, `default UI lease start should succeed: ${uiStart.text}`);
     const uiRunId = uiStart.json.id;
     assert.ok(uiRunId);

@@ -707,6 +707,34 @@ test('authorization failure cannot complete a run even when a verify stub would 
   assert.equal(after.stopReason.code, 'authorization_required');
 });
 
+test('a blocked command and a missing artifact cannot trigger a model repair loop', async () => {
+  const workspace = tempDir('cortex-g2-mixed-block-');
+  const criteria = [
+    { id: 'cmd-denied', description: 'blocked write', type: 'command', command: 'chmod 777 blocked.txt' },
+    { id: 'artifact-missing', description: 'missing output', type: 'file_exists', path: 'blocked.txt' },
+  ];
+  const fixture = makeFixture({ workspace, criteria });
+  const { executor, runTaskCalls, verifyCalls } = makeExecutor(fixture.store, workspace);
+
+  await executor.execute(fixture.runId);
+  const after = fixture.store.getRun(fixture.runId);
+  assert.equal(runTaskCalls.length, 1, 'a permission block must not schedule another model task');
+  assert.equal(verifyCalls.length, 1);
+  assert.equal(after.status, 'blocked');
+  assert.equal(after.verification.status, 'blocked');
+  assert.equal(after.verification.blocked, 1);
+  assert.equal(after.verification.failed, 1, 'the missing artifact evidence must remain visible');
+  assert.equal(after.usage.correctionCycles || 0, 0);
+  assert.equal(fs.existsSync(path.join(workspace, 'blocked.txt')), false);
+  for (const approved of [true, false]) {
+    const reviewed = applyManualReview({ verification: { ...after.verification, checks: [...after.verification.checks,
+      { id: 'manual', type: 'manual', status: 'manual', description: 'human review' },
+    ] } }, { approved, note: 'synthetic review' });
+    assert.equal(reviewed.status, 'blocked', 'review of a different result must not clear the permission block');
+    assert.equal(reviewed.verification.blocked, 1);
+  }
+});
+
 test('authorized full-mode safe command completes and creates the file', async () => {
   const workspace = tempDir('cortex-g2-safe-');
   const criteria = [
@@ -931,7 +959,7 @@ test('smart mode is policy-gated rather than silent full access', async () => {
   assert.equal(check.attempts, 0);
 });
 
-test('aggregate verification status prefers failed over blocked over manual over passed', async () => {
+test('aggregate verification parks blocked work while preserving failed and manual evidence', async () => {
   const workspace = tempDir('cortex-g2-precedence-');
   fs.writeFileSync(path.join(workspace, 'present.txt'), 'ok', 'utf8');
   const manual = { id: 'crit-manual', description: 'manual check', type: 'manual' };
@@ -982,7 +1010,7 @@ test('aggregate verification status prefers failed over blocked over manual over
     criteria: [passed, manual, blocked, failed],
   });
   const failedResult = await verifyRun(failedRun, { workspacePath: workspace });
-  assert.equal(failedResult.status, 'failed');
+  assert.equal(failedResult.status, 'blocked', 'unresolved permissions take precedence over repairable output failures');
   assert.equal(failedResult.passed, 1);
   assert.equal(failedResult.manual, 1);
   assert.equal(failedResult.blocked, 1);
@@ -993,7 +1021,7 @@ test('aggregate verification status prefers failed over blocked over manual over
     { verification: failedResult },
     { approved: true, note: '人工确认' }
   );
-  assert.equal(reviewedFailed.status, 'failed');
+  assert.equal(reviewedFailed.status, 'blocked');
   assert.equal(reviewedFailed.verification.failed, 1);
   assert.equal(reviewedFailed.verification.blocked, 1);
 

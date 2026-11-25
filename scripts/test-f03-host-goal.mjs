@@ -10,8 +10,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn) { for (let i = 0; i < 400; i++) { const value = await fn(); if (value) return value; await sleep(25); } throw Error('fixture timeout'); }
 async function freePort() { const s = net.createServer(); await new Promise(resolve => s.listen(0, '127.0.0.1', resolve)); const n = s.address().port; await new Promise(resolve => s.close(resolve)); return n; }
 test('Core Goal verifier applies host task boundaries before command dispatch', { timeout: 30000 }, async () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f03-goal-')));
-  const work = path.join(home, 'work'); fs.mkdirSync(work);
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f03-goal-')));
+  const home = path.join(root, 'home'); const tmp = path.join(root, 'tmp'); const work = path.join(root, 'work');
+  for (const dir of [home, tmp, work]) fs.mkdirSync(dir);
   const store = createRunStore(path.join(home, '.cortex'));
   for (const [id, mode, command, blockedCommands] of [
     ['allowed', 'full', 'echo permitted > allowed.txt', []],
@@ -23,7 +24,7 @@ test('Core Goal verifier applies host task boundaries before command dispatch', 
     store.createRun({ ...run, status: 'paused', executionPolicy: { boundary: { toolMode: mode, blockedCommands }, revision: 'fixture' }, goal: { ...run.goal, status: 'paused', successCriteria: criteria }, plan: { id: `plan-${id}`, version: 1, acceptance: criteria, tasks: [{ id: 'done', title: 'done', status: 'completed', dependsOn: [], attempts: 1 }] } });
   }
   const port = await freePort(); const base = `http://127.0.0.1:${port}`;
-  const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(port), CORTEX_WORKSPACE: work, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' }, stdio: 'ignore' });
+  const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(port), CORTEX_WORKSPACE: work, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' }, stdio: 'ignore' });
   try {
     const tokenFile = path.join(home, '.cortex/runtime/workbench-ui.token'); await waitFor(() => fs.existsSync(tokenFile)); const secret = fs.readFileSync(tokenFile, 'utf8').trim();
     const headers = { 'Content-Type': 'application/json', 'X-Cortex-UI-Secret': secret };

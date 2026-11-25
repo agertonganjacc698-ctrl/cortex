@@ -10,13 +10,14 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn) { for (let i = 0; i < 200; i++) { const result = fn(); if (result) return result; await pause(30); } throw Error('fixture timed out'); }
 async function port() { const server = net.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const n = server.address().port; await new Promise(resolve => server.close(resolve)); return n; }
 test('Core rejects corrupt state and preserves backup, Bot data and tombstones', { timeout: 30000 }, async () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f05-core-')));
-  const workspace = path.join(home, 'work'); fs.mkdirSync(workspace);
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f05-core-')));
+  const home = path.join(fixture, 'home'), workspace = path.join(fixture, 'work'), tmp = path.join(fixture, 'tmp');
+  for (const dir of [home, workspace, tmp]) fs.mkdirSync(dir);
   const state = path.join(home, '.cortex'); fs.mkdirSync(state);
   const engine = path.join(home, 'engine.mjs');
   fs.writeFileSync(engine, `import readline from 'node:readline'; const out=x=>process.stdout.write(JSON.stringify(x)+'\\n'); readline.createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l); if(m.type==='cortex_set_turn_scope') out({type:'response',command:m.type,id:m.id,success:true,data:{turnId:m.turnId}});});`);
   const n = await port(), base = `http://127.0.0.1:${n}`;
-  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
   const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env, stdio: 'ignore' }); let ws;
   try {
     await waitFor(() => fs.existsSync(path.join(state, 'runtime/workbench-ui.token')));
@@ -60,8 +61,9 @@ test('Core rejects corrupt state and preserves backup, Bot data and tombstones',
 });
 
 test('Core produces session keys and resumes only the exact window mapping', { timeout: 30000 }, async () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f05-map-')));
-  const workspace = path.join(home, 'work'); fs.mkdirSync(workspace);
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f05-map-')));
+  const home = path.join(fixture, 'home'), workspace = path.join(fixture, 'work'), tmp = path.join(fixture, 'tmp');
+  for (const dir of [home, workspace, tmp]) fs.mkdirSync(dir);
   const state = path.join(home, '.cortex'); fs.mkdirSync(state);
   const engine = path.join(home, 'engine.mjs'), log = path.join(home, 'engine-args.jsonl');
   fs.writeFileSync(engine, `import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline';
@@ -74,7 +76,7 @@ test('Core produces session keys and resumes only the exact window mapping', { t
   else if(m.type==='get_state')out({type:'response',command:m.type,id:m.id,success:true,data:{sessionFile:file}});
   else if(m.type==='prompt'){out({type:'response',command:m.type,id:m.id,success:true});out({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'fixture'}]}});out({type:'agent_settled'});}});`);
   const n = await port(), base = `http://127.0.0.1:${n}`;
-  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
   const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env, stdio: 'ignore' });
   const sockets = [];
   try {

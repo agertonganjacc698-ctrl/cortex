@@ -22,8 +22,9 @@ const cases = [
 ];
 
 test('Core streams truthful outcomes unchanged without hidden rewrite', { timeout: 30000 }, async () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f07-')));
-  const workspace = path.join(home, 'work'); fs.mkdirSync(workspace);
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f07-')));
+  const home = path.join(fixture, 'home'), workspace = path.join(fixture, 'work'), tmp = path.join(fixture, 'tmp');
+  for (const dir of [home, workspace, tmp]) fs.mkdirSync(dir);
   const engine = path.join(home, 'engine.mjs'), log = path.join(home, 'engine.jsonl');
   fs.writeFileSync(engine, `import fs from 'node:fs'; import readline from 'node:readline';
     const values = ${JSON.stringify(Object.fromEntries(cases))}; const out=x=>process.stdout.write(JSON.stringify(x)+'\\n');
@@ -39,7 +40,7 @@ test('Core streams truthful outcomes unchanged without hidden rewrite', { timeou
       }
     });`);
   const n = await port(), base = `http://127.0.0.1:${n}`;
-  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(n), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' };
   const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env, stdio: 'ignore' }); const sockets = [];
   try {
     await waitFor(() => fs.existsSync(path.join(home, '.cortex/runtime/workbench-ui.token')));

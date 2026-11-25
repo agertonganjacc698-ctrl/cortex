@@ -14,12 +14,14 @@ async function waitFor(fn) { for (let i = 0; i < 400; i++) { const value = fn();
 async function freePort() { const s = net.createServer(); await new Promise(resolve => s.listen(0, '127.0.0.1', resolve)); const n = s.address().port; await new Promise(resolve => s.close(resolve)); return n; }
 
 test('Core binds sandbox to host scope, rejects a forged child cwd, and waits for clear ACK', { timeout: 30000 }, async () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f03-host-')));
-  const work = path.join(home, 'work'); const other = path.join(home, 'other'); fs.mkdirSync(work); fs.mkdirSync(other);
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-f03-host-')));
+  const home = path.join(root, 'home'); const tmp = path.join(root, 'tmp');
+  const work = path.join(root, 'work'); const other = path.join(root, 'other');
+  for (const dir of [home, tmp, work, other]) fs.mkdirSync(dir);
   const log = path.join(home, 'engine.jsonl'); const engine = path.join(home, 'engine.mjs'); const release = path.join(home, 'release');
   fs.writeFileSync(engine, `import fs from 'node:fs'; import readline from 'node:readline';\nconst log=o=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(o)+'\\n'); const out=o=>process.stdout.write(JSON.stringify(o)+'\\n'); let scope; log({kind:'init',config:JSON.parse(process.env.CORTEX_SANDBOX_CONFIG),module:process.env.CORTEX_SANDBOX_MODULE}); readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.type==='cortex_set_turn_scope'){scope=m;log({kind:'set',turn:m.turnId,readOnly:m.sandboxReadOnly,token:m.internalToken});out({type:'response',command:m.type,id:m.id,success:true,data:{turnId:m.turnId}})}else if(m.type==='cortex_clear_turn_scope'){log({kind:'clear',turn:m.turnId}); setTimeout(()=>out({type:'response',command:m.type,id:m.id,success:true,data:{turnId:m.turnId}}),100)}else if(m.type==='prompt'){log({kind:'prompt',turn:scope.turnId}); const t=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(release)}))return;fs.unlinkSync(${JSON.stringify(release)});clearInterval(t);out({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'ok'}]}});out({type:'agent_settled'})},15)}});`);
   const port = await freePort(); const base = `http://127.0.0.1:${port}`;
-  const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CORTEX_PORT: String(port), CORTEX_WORKSPACE: work, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' }, stdio: 'ignore' });
+  const core = spawn(process.execPath, ['server/cortex-core.mjs'], { cwd: process.cwd(), env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, CORTEX_PORT: String(port), CORTEX_WORKSPACE: work, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0' }, stdio: 'ignore' });
   let ws; let managedBase;
   try {
     const tokenFile = path.join(home, '.cortex/runtime/workbench-ui.token'); await waitFor(() => fs.existsSync(tokenFile)); const secret = fs.readFileSync(tokenFile, 'utf8').trim();
