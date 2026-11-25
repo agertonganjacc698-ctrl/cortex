@@ -26,6 +26,14 @@ function tempDir(prefix = 'cortex-g2-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+// Synthesized host authority; criteria do not choose sandbox permissions.
+function commandFixture(workspace, sessionId = 'g2-session') {
+  const trustedReadRoots = ['/opt/homebrew'].filter(root => fs.existsSync(root));
+  return { commandSandboxScope: { workspace, scratch: tempDir('cortex-g2-scratch-'), hostHome: os.homedir(),
+    profileId: 'default', sessionId, turnId: 'g2-verify', readOnly: false, noShell: false, trustedReadRoots },
+    authorizeCommand: () => ({ allowed: true }) };
+}
+
 function makeTask(overrides = {}) {
   return {
     id: 'task-1',
@@ -141,7 +149,7 @@ function makeExecutor(store, workspacePath, hooks = {}) {
     verify: async (run, context) => {
       verifyCalls.push({ run, context });
       if (hooks.verify) return hooks.verify(run, context);
-      return verifyRun(run, { workspacePath });
+      return verifyRun(run, { workspacePath, ...commandFixture(workspacePath, run.sessionId || 'g2-session') });
     },
   });
   return { executor, runTaskCalls, verifyCalls };
@@ -722,6 +730,12 @@ test('authorized full-mode safe command completes and creates the file', async (
   const after = fixture.store.getRun(fixture.runId);
   assert.equal(runTaskCalls.length, 1);
   assert.equal(verifyCalls.length, 1);
+  if (process.platform !== 'darwin') {
+    assert.equal(after.status, 'blocked');
+    assert.equal(after.verification.checks.find(item => item.id === 'cmd-safe').code, 'SANDBOX_UNAVAILABLE');
+    assert.equal(fs.existsSync(path.join(workspace, 'safe-ok.txt')), false);
+    return;
+  }
   assert.equal(after.status, 'completed', JSON.stringify(after.stopReason));
   assert.equal(after.verification.status, 'passed');
   assert.equal(
@@ -786,7 +800,12 @@ test('verification environment excludes provider credentials and inherited senti
   process.env.CORTEX_G2_SECRET_SENTINEL = sentinel;
   try {
     const run = makePlainRun({ workspace, criteria });
-    const verification = await verifyRun(run, { workspacePath: workspace });
+    const verification = await verifyRun(run, { workspacePath: workspace, ...commandFixture(workspace) });
+    if (process.platform !== 'darwin') {
+      assert.equal(verification.checks[0].code, 'SANDBOX_UNAVAILABLE');
+      assert.equal(fs.existsSync(probePath), false);
+      return;
+    }
     assert.equal(verification.status, 'passed', JSON.stringify(verification));
     const probe = JSON.parse(fs.readFileSync(probePath, 'utf8'));
     assert.equal(probe.provider, null, 'provider credentials must not reach verification');
@@ -877,12 +896,14 @@ test('smart mode is policy-gated rather than silent full access', async () => {
     criteria: allowedCriteria,
     permissionMode: 'smart',
   });
-  const allowed = await verifyRun(allowedRun, { workspacePath: workspace });
-  assert.equal(allowed.status, 'passed', JSON.stringify(allowed));
-  assert.equal(
-    fs.readFileSync(path.join(workspace, 'smart-ok.txt'), 'utf8'),
-    'smart-ok'
-  );
+  const allowed = await verifyRun(allowedRun, { workspacePath: workspace, ...commandFixture(workspace) });
+  if (process.platform !== 'darwin') {
+    assert.equal(allowed.checks.find(item => item.id === 'cmd-smart').code, 'SANDBOX_UNAVAILABLE');
+    assert.equal(fs.existsSync(path.join(workspace, 'smart-ok.txt')), false);
+  } else {
+    assert.equal(allowed.status, 'passed', JSON.stringify(allowed));
+    assert.equal(fs.readFileSync(path.join(workspace, 'smart-ok.txt'), 'utf8'), 'smart-ok');
+  }
 
   const deniedMarker = path.join(workspace, 'smart-denied.marker');
   const deniedCriteria = [

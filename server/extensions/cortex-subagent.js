@@ -1521,6 +1521,7 @@ async function runSubagentChild(options) {
   const {
     taskId,
     attempt,
+    rootId,
     prompt,
     role,
     parentTools,
@@ -1535,7 +1536,7 @@ async function runSubagentChild(options) {
   let subagentLease = null;
   try {
     if (!signal?.aborted) {
-      subagentLease = await subagentLeaseRequest({ action: 'issue', taskId, attempt, cwd });
+      subagentLease = await subagentLeaseRequest({ action: 'issue', taskId, attempt, cwd, rootId, readOnly: isReadOnlyRole(role) });
       if (process.env.CORTEX_INTERNAL_TOOL_TOKEN && !subagentLease?.token) throw new Error('missing subagent lease');
     }
   } catch {
@@ -1580,12 +1581,17 @@ async function runSubagentChild(options) {
       subagentEnv.CORTEX_UNATTENDED = '1';
       delete subagentEnv.CORTEX_WORKBENCH_UI_SECRET;
       delete subagentEnv.CORTEX_INTERNAL_TOOL_TOKEN;
+      delete subagentEnv.CORTEX_SANDBOX_MODULE;
+      delete subagentEnv.CORTEX_SANDBOX_CONFIG;
       delete subagentEnv.CORTEX_KANBAN_TASK;
       delete subagentEnv.CORTEX_KANBAN_BOARD;
       delete subagentEnv.CORTEX_KANBAN_RUN_ID;
       delete subagentEnv.CORTEX_KANBAN_CLAIM_LOCK;
+      subagentEnv.CORTEX_WORKSPACE = cwd;
       if (subagentEnv.CORTEX_SESSION_SOURCE === 'kanban') delete subagentEnv.CORTEX_SESSION_SOURCE;
       if (subagentLease?.token) subagentEnv.CORTEX_INTERNAL_TOOL_TOKEN = subagentLease.token;
+      if (subagentLease?.sandboxEnv) Object.assign(subagentEnv, subagentLease.sandboxEnv);
+      else if (process.env.CORTEX_SANDBOX_MODULE) throw new Error('missing subagent sandbox scope');
       child = spawn(node, args, {
         cwd,
         env: subagentEnv,
@@ -1651,7 +1657,7 @@ async function runSubagentChild(options) {
       }
       pendingSteers.clear();
       cleanupChild();
-      const errorText = String(detail || messageError || stderr || '').slice(0, 8000);
+      const errorText = String(detail || messageError || (kind === 'completed' ? '' : stderr) || '').slice(0, 8000);
       let status = kind;
       if (kind === 'completed' && errorText) status = 'failed';
       const result = {
@@ -2054,6 +2060,7 @@ async function runTask(meta) {
     } else {
       const first = await runSubagentChild({
         taskId: id,
+        rootId,
         attempt: 1,
         prompt: buildTaskPrompt(policy, task),
         role: policy.role,
@@ -2089,6 +2096,7 @@ async function runTask(meta) {
         correctionUsed = true;
         const correction = await runSubagentChild({
           taskId: id,
+          rootId,
           attempt: 2,
           prompt: `${rolePrompt(policy.role)}\n\n${correctionPrompt({
             task: task.task,

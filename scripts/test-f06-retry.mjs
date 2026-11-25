@@ -28,6 +28,14 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+// Synthetic host authorization for command-criterion fixtures. Production Core
+// derives this scope from the task, not from criteria or model output.
+function commandFixture(workspace) {
+  return { commandSandboxScope: { workspace, scratch: tempDir('cortex-command-scratch-'), hostHome: os.homedir(),
+    profileId: 'default', sessionId: 'session-test', turnId: 'verification-test', readOnly: false, noShell: false },
+    authorizeCommand: () => ({ allowed: true }) };
+}
+
 function makeTask(overrides = {}) {
   return {
     id: 'task-1',
@@ -220,12 +228,17 @@ test('verification write then timeout is not retried; certified read-only keeps 
   const criterion = { id: 'cmd', description: 'command', type: 'command',
     command: "echo write >> writes; sleep 3", retries: 2, retryDelayMs: 5, timeoutMs: 1000, readOnly: true };
   const run = withRunAuthorization({ goal: { successCriteria: [criterion] } }, workspace);
-  const result = await verifyRun(run, { workspacePath: workspace });
+  const result = await verifyRun(run, { workspacePath: workspace, ...commandFixture(workspace) });
+  if (process.platform !== 'darwin') {
+    assert.equal(result.checks[0].code, 'SANDBOX_UNAVAILABLE');
+    assert.equal(fs.existsSync(path.join(workspace, 'writes')), false);
+    return;
+  }
   assert.equal(result.status, 'failed');
   assert.equal(result.checks[0].attempts, 1);
   assert.equal(fs.readFileSync(path.join(workspace, 'writes'), 'utf8'), 'write\n');
   const safe = withRunAuthorization({ goal: { successCriteria: [{ ...criterion, command: 'exit 7' }] } }, workspace);
-  const safeResult = await verifyRun(safe, { workspacePath: workspace, isReadOnlyCommand: (command) => command === 'exit 7' });
+  const safeResult = await verifyRun(safe, { workspacePath: workspace, ...commandFixture(workspace), isReadOnlyCommand: (command) => command === 'exit 7' });
   assert.equal(safeResult.checks[0].attempts, 3);
 });
 
@@ -239,12 +252,17 @@ test('verification command unknown persists across restart and reconciles to man
   approvePlan(store, run, [], [criterion]);
   const executor = createRunExecutor({ store, defaultWorkspacePath: workspace,
     runTask: async () => ({ text: 'unused' }),
-    verify: (record, context) => verifyRun(record, { workspacePath: workspace,
+    verify: (record, context) => verifyRun(record, { workspacePath: workspace, ...commandFixture(workspace),
       shouldStop: () => !!context.control.stopReason, beforeCommand: context.beforeCommand,
       onCommandResult: context.onCommandResult }) });
   await executor.execute(run.id);
   let saved = store.getRun(run.id);
   assert.equal(saved.status, 'blocked');
+  if (process.platform !== 'darwin') {
+    assert.equal(saved.verification.checks[0].code, 'SANDBOX_UNAVAILABLE');
+    assert.equal((saved.verificationActions || []).length, 0);
+    return;
+  }
   assert.equal(saved.verificationActions[0].effect, 'unknown');
   store.updateRun(run.id, { status: 'verifying' });
   recoverInterruptedRuns(store);

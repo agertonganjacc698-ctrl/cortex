@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createExternalAgentManager } from '../server/external-agents.mjs';
+import { fixtureExternalSandbox } from './test-support/f03-external-sandbox.mjs';
 
 // A tiny local ACP agent. It never talks to a real model: behavior for each
 // prompt is read from a fixture JSON file, and every method it sees is logged
@@ -122,16 +123,20 @@ function makeFixture(t, document) {
   if (document !== undefined) writeJson(configFile, document);
   const mockPath = path.join(dir, 'mock-acp-agent.mjs');
   fs.writeFileSync(mockPath, MOCK_SOURCE, { mode: 0o600 });
-  const manager = createExternalAgentManager({ configFile });
+  const sandbox = fixtureExternalSandbox([mockPath]);
+  fixtureScratch.set(dir, sandbox.scratch);
+  const manager = createExternalAgentManager({ configFile, createSandbox: sandbox.createSandbox });
   t.after(() => {
     try { manager.close(); } catch {}
+    sandbox.cleanup();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   return { dir, configFile, mockPath, manager };
 }
 
-function statePath(dir) { return path.join(dir, 'state.json'); }
-function logPath(dir) { return path.join(dir, 'mock.log'); }
+const fixtureScratch = new Map();
+function statePath(dir) { return path.join(fixtureScratch.get(dir) || dir, 'state.json'); }
+function logPath(dir) { return path.join(fixtureScratch.get(dir) || dir, 'mock.log'); }
 
 function writeState(dir, behavior) {
   writeJson(statePath(dir), behavior);
@@ -297,7 +302,19 @@ test('config refuses symlinked, unsafe and non-regular files', { skip: process.p
   assert.throws(() => directoryManager.connections(), /普通文件/);
 });
 
-test('testConnection performs only ACP initialize, shuts the child down and leaks no env', async (t) => {
+const sandboxTest = (name, fn) => test(name, { skip: process.platform !== 'darwin' }, fn);
+
+test('unsupported platforms reject external execution without a sandbox', { skip: process.platform === 'darwin' }, async (t) => {
+  const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
+  manager.saveConnection(mockRecord(dir, mockPath));
+  const context = contextFor(dir);
+  const started = manager.start(context, { agentId: 'mock', prompt: 'synthetic' });
+  const result = await manager.result(context, started.id);
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /macOS/);
+});
+
+sandboxTest('testConnection performs only ACP initialize, shuts the child down and leaks no env', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   writeState(dir, {});
   manager.saveConnection(mockRecord(dir, mockPath));
@@ -326,7 +343,7 @@ test('testConnection performs only ACP initialize, shuts the child down and leak
   await assert.rejects(manager.testConnection('mock', path.join(dir, 'missing-cwd')), /不存在/);
 });
 
-test('start and result report an accepted end_turn turn with bounded updates', async (t) => {
+sandboxTest('start and result report an accepted end_turn turn with bounded updates', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { delayMs: 40, updates: [textUpdate('hello from mock')] });
@@ -349,7 +366,7 @@ test('start and result report an accepted end_turn turn with bounded updates', a
   assert.equal(terminalUpdates.length, 1);
 });
 
-test('result never accepts max_tokens, turn limits, refusals, unknown stops or cancellation', async (t) => {
+sandboxTest('result never accepts max_tokens, turn limits, refusals, unknown stops or cancellation', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   const context = contextFor(dir);
@@ -391,7 +408,7 @@ test('result never accepts max_tokens, turn limits, refusals, unknown stops or c
   assert.match(readLog(dir), /permission:.*cancelled/);
 });
 
-test('followup keeps the ACP session and result observes each turn', async (t) => {
+sandboxTest('followup keeps the ACP session and result observes each turn', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, {
@@ -419,7 +436,7 @@ function logTextCount(log, needle) {
   return log.split(needle).length - 1;
 }
 
-test('cancel resolves a waiting result as cancelled', async (t) => {
+sandboxTest('cancel resolves a waiting result as cancelled', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { never: true });
@@ -433,7 +450,7 @@ test('cancel resolves a waiting result as cancelled', async (t) => {
   assert.match(readLog(dir), /cancelled:/);
 });
 
-test('result cancels the run and rejects on abort', async (t) => {
+sandboxTest('result cancels the run and rejects on abort', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { never: true });
@@ -452,7 +469,7 @@ test('result cancels the run and rejects on abort', async (t) => {
   assert.equal(manager.status(context).runs.find((item) => item.id === started.id).status, 'cancelled');
 });
 
-test('result times out and cancels the run', async (t) => {
+sandboxTest('result times out and cancels the run', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { never: true });
@@ -470,7 +487,7 @@ test('result times out and cancels the run', async (t) => {
   assert.equal(manager.status(context).runs.find((item) => item.id === started.id).status, 'cancelled');
 });
 
-test('manager.close settles pending result waiters and rejects new work', async (t) => {
+sandboxTest('manager.close settles pending result waiters and rejects new work', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { never: true });
@@ -486,7 +503,7 @@ test('manager.close settles pending result waiters and rejects new work', async 
   await assert.rejects(manager.result(context, started.id), /已关闭/);
 });
 
-test('result, cancel, followup and status enforce the existing scope', async (t) => {
+sandboxTest('result, cancel, followup and status enforce the existing scope', async (t) => {
   const { dir, mockPath, manager } = makeFixture(t, { agents: [] });
   manager.saveConnection(mockRecord(dir, mockPath));
   writeState(dir, { never: true });

@@ -1,3 +1,4 @@
+import { cortexSandboxEnabled, getCortexSandbox } from "../../core/cortex-sandbox.ts";
 /**
  * RPC mode: Headless operation with JSON stdin/stdout protocol.
  *
@@ -407,18 +408,29 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
                 if (!command.id || !/^[A-Za-z0-9._:-]{1,200}$/.test(command.turnId) ||
                     ![command.capabilityToken, command.internalToken, command.browserToken].every((token) => typeof token === "string" && /^[a-f0-9]{48,128}$/.test(token)) ||
                     !["ask", "smart", "full"].includes(command.approvalMode) ||
-                    !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
+                    typeof command.sandboxReadOnly !== "boolean" || !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
                     !["full", "read_only", "no_shell", "custom"].includes(String(command.boundary.toolMode)) ||
                     !["allowedTools", "disallowedTools", "blockedCommands", "handoffTargets"].every((key) => Array.isArray(command.boundary[key]) && (command.boundary[key] as unknown[]).every((value) => typeof value === "string")) ||
                     JSON.stringify(command.boundary).length > 32768) {
                     return error(id, command.type, "invalid turn scope");
                 }
+                if (cortexSandboxEnabled) (await getCortexSandbox()).activate(command.turnId, command.sandboxReadOnly);
                 process.env.CORTEX_CAPABILITY_TOKEN = command.capabilityToken;
                 process.env.CORTEX_INTERNAL_TOOL_TOKEN = command.internalToken;
                 process.env.CORTEX_WORKBENCH_BROWSER_TOKEN = command.browserToken;
                 process.env.CORTEX_RUN_APPROVAL_MODE = command.approvalMode;
                 process.env.CORTEX_TURN_ID = command.turnId;
                 process.env.CORTEX_TURN_BOUNDARY = JSON.stringify(command.boundary);
+                return success(id, command.type, { turnId: command.turnId });
+            }
+            case "cortex_clear_turn_scope": {
+                if (!command.id || typeof command.turnId !== "string" || process.env.CORTEX_TURN_ID !== command.turnId) return error(id, command.type, "invalid turn scope");
+                if (cortexSandboxEnabled) (await getCortexSandbox()).clear(command.turnId);
+                delete process.env.CORTEX_TURN_ID;
+                delete process.env.CORTEX_TURN_BOUNDARY;
+                delete process.env.CORTEX_CAPABILITY_TOKEN;
+                delete process.env.CORTEX_INTERNAL_TOOL_TOKEN;
+                delete process.env.CORTEX_WORKBENCH_BROWSER_TOKEN;
                 return success(id, command.type, { turnId: command.turnId });
             }
 			// =================================================================
@@ -784,6 +796,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 		void shutdown();
 	}
 
+	let scopeCommandQueue: Promise<void> = Promise.resolve();
 	const handleInputLine = async (line: string) => {
 		let parsed: unknown;
 		try {
@@ -821,7 +834,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 		try {
 			let response: RpcResponse | undefined;
 			try {
-				response = await handleCommand(command);
+				if (command.type === "cortex_set_turn_scope" || command.type === "cortex_clear_turn_scope") {
+					const pending = scopeCommandQueue.then(() => handleCommand(command));
+					scopeCommandQueue = pending.then(() => undefined, () => undefined);
+					response = await pending;
+				} else {
+					response = await handleCommand(command);
+				}
 			} finally {
 				activeCommands--;
 			}

@@ -33,3 +33,5 @@ F02 已冻结并移交必要 Core/runtime/扩展段；旧快照与 stage 证据�
 ## 并行接线分工（节点 6627561 后）
 
 f01_client 独占 sandbox/file/ticket helpers、runtime 工具与 MCP/配置命令/扩展加载、pinned patch/lock；f01_server 从只读改为实施 Core 的可信 initial/turn scope、各 headless spawn、受管模块复制、子 lease cwd/worktree 约束及 cortex-subagent 传递、宿主密钥原子发布。先直接对齐最小字段再改动，不共写 Core/runtime。F05 IO、F06 unknown/replan/resume、F07输出不改行为。f01_tests 真实 runtime 夹具已准备，待同版构建后复验。主控继续独占共享文档与 Git。
+
+当前窄片补充：f06_retry已写Goal命令隔离及run-executor的宿主not_dispatched结果处理（报告F03-verifier-isolation）；f01_server继续独占外部manager/protocol和Core对应工厂、受管依赖保护；f01_tests写真实runtime/子任务状态/Git worktree验证及已分配的旧fixture适配。实际兼容限制见总控审计；用户未答复外部原账号登录取舍，不能标原链路全部保持。

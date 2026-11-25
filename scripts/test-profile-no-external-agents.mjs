@@ -543,16 +543,16 @@ test('Unit 3: security-policy + cortex-security block Shell & MCP external-agent
 
 test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal), A->B->A works, Main Agent & External Bot preserved', { timeout: 90000 }, async () => {
   const tmpHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-t0034-e2e-')));
+  const defaultWs = path.join(tmpHome, 'default-workspace');
+  fs.mkdirSync(defaultWs, { recursive: true });
   const traceLogPath = path.join(tmpHome, 'trace.jsonl');
-  const spawnLogPath = path.join(tmpHome, 'ext-spawn.log');
+  const spawnLogPath = path.join(defaultWs, 'ext-spawn.log');
   const fakeEnginePath = createFakeEngine(tmpHome, traceLogPath);
-  const mockAcpPath = createMockAcpAdapter(tmpHome, spawnLogPath);
+  const mockAcpPath = createMockAcpAdapter(defaultWs, spawnLogPath);
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   registerTestCore(baseUrl, tmpHome);
 
-  const defaultWs = path.join(tmpHome, 'default-workspace');
-  fs.mkdirSync(defaultWs, { recursive: true });
   const agentDir = path.join(tmpHome, '.cortex', 'agent');
   fs.mkdirSync(agentDir, { recursive: true });
   fs.writeFileSync(
@@ -598,7 +598,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
           transport: 'acp',
           command: mockAcpPath,
           args: [],
-          projects: [tmpHome],
+          projects: [defaultWs],
         },
       },
     });
@@ -766,7 +766,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       method: 'POST',
       body: {
         action: 'save',
-        connection: { id: 'mock-acp-unauth', name: 'Unauthorized ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [tmpHome] },
+        connection: { id: 'mock-acp-unauth', name: 'Unauthorized ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [defaultWs] },
       },
     });
     assert.equal(saveUnauth.ok, true, saveUnauth.text);

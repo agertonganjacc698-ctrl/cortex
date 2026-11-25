@@ -315,12 +315,12 @@ test('E2E isolated Core: A->default handoff succeeds for normal tools, blocks Sh
   const defaultWs = path.join(tmpHome, 'default-ws');
   const binDir = path.join(tmpHome, 'fake-bin');
   const cliLog = path.join(tmpHome, 'fake-cli-runs.log');
-  const acpSpawnLog = path.join(tmpHome, 'mock-acp-spawns.log');
+  const acpSpawnLog = path.join(defaultWs, 'mock-acp-spawns.log');
   const traceLog = path.join(tmpHome, 'trace.jsonl');
   fs.mkdirSync(defaultWs, { recursive: true });
   fs.mkdirSync(path.join(defaultWs, '.pi'), { recursive: true });
   createFakeCliBinaries(binDir, cliLog);
-  const mockAcpPath = createMockAcpAdapter(tmpHome, acpSpawnLog);
+  const mockAcpPath = createMockAcpAdapter(defaultWs, acpSpawnLog);
 
   const agentDir = path.join(tmpHome, '.cortex', 'agent');
   fs.mkdirSync(agentDir, { recursive: true });
@@ -539,7 +539,7 @@ rl.on('line', async (line) => {
           method: 'POST',
           body: {
             action: 'save',
-            connection: { id: 'mock-acp', name: 'Mock ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [tmpHome] },
+            connection: { id: 'mock-acp', name: 'Mock ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [defaultWs] },
           },
         })
       ).ok,

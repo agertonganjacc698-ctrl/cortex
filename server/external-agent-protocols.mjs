@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { minimalTaskEnv } from './task-env.mjs';
+import { createMacToolSandbox } from './tool-process-sandbox.mjs';
 
 // Both transports speak line-delimited JSON. The cap matches the ACP client
 // and keeps a broken/verbose child from growing an unbounded buffer.
@@ -32,6 +33,19 @@ export function externalAgentEnv() {
     if (forbiddenEnv.test(key)) delete env[key];
   }
   return env;
+}
+
+// sandbox is issued by the host for a verified context, never by a CLI or its prompt.
+export function spawnSandboxedExternal({ sandbox, command, args, cwd, readOnly, probe = false, stdin = 'pipe', denyWritePaths = [] }) {
+  if (!sandbox || !sandbox.config || typeof sandbox.config !== 'object') throw new Error('缺少宿主提供的外部 Agent 隔离范围');
+  const scope = sandbox.config;
+  if (fs.realpathSync(cwd) !== scope.workspace || typeof readOnly !== 'boolean') throw new Error('外部 Agent 工作区与授权不一致');
+  const executable = fs.realpathSync(command);
+  const spec = createMacToolSandbox({ ...scope, executable, args, readOnly: readOnly || scope.initialReadOnly === true,
+    network: probe || sandbox.probe ? 'none' : 'approved', stdin, denyWritePaths,
+    trustedReadFiles: [...(scope.trustedReadFiles || []), executable] });
+  return spawn(spec.command, spec.args, { ...spec.options,
+    detached: process.platform !== 'win32', shell: false, windowsHide: true });
 }
 
 function commandOf(entry) {
@@ -247,18 +261,6 @@ const macSandbox = '/usr/bin/sandbox-exec';
 const canSandboxClaude = process.platform === 'darwin' && executableFile(macSandbox);
 const claudeFileTools = ['Read', 'Glob', 'Grep', 'Edit', 'Write'];
 
-function confinedClaudeCommand(command, args, cwd, temp) {
-  const quote = (value) => JSON.stringify(value);
-  const policy = [
-    '(version 1)',
-    '(allow default)',
-    '(deny file-write*)',
-    `(allow file-write* (subpath ${quote(cwd)}) (subpath ${quote(temp)}) (literal "/dev/null"))`,
-    `(deny file-write* (subpath ${quote(path.join(cwd, '.git'))}))`,
-  ].join('\n');
-  return { command: macSandbox, args: ['-p', policy, command, ...args] };
-}
-
 const claudeProtocolFlags = Object.freeze([
   '--print',
   '--output-format', 'stream-json',
@@ -342,6 +344,7 @@ function codexArgv(entry, readOnly) {
   const policy = [
     '--sandbox', readOnly ? 'read-only' : 'workspace-write',
     '--ask-for-approval', 'never',
+    '-c', 'cli_auth_credentials_store="file"',
     '-c', 'sandbox_workspace_write.network_access=false',
   ];
   const index = args.indexOf('app-server');
@@ -402,16 +405,13 @@ function claudeStopReason(result, streamStopReason) {
  *   session/cancel-> turn/interrupt
  */
 function codexConnection({
-  entry, cwd: requestedCwd, readOnly = false,
+  entry, cwd: requestedCwd, readOnly = false, sandbox,
   onUpdate = () => {}, onDiagnostic = () => {}, onClose = () => {},
 }) {
   const cwd = requireCwd(requestedCwd);
   const command = commandOf(entry);
   const args = codexArgv(entry, readOnly === true);
-  const child = spawn(command, args, {
-    cwd, env: externalAgentEnv(), stdio: ['pipe', 'pipe', 'pipe'],
-    detached: process.platform !== 'win32', shell: false, windowsHide: true,
-  });
+  const child = spawnSandboxedExternal({ sandbox, command, args, cwd, readOnly });
   const pending = new Map();
   const decoder = new StringDecoder('utf8');
   let buffer = '';
@@ -788,7 +788,7 @@ function codexConnection({
  * Read-only runs pass --tools '' so no built-in tool can execute.
  */
 function claudeCodeConnection({
-  entry, cwd: requestedCwd, readOnly = false,
+  entry, cwd: requestedCwd, readOnly = false, sandbox,
   onUpdate = () => {}, onDiagnostic = () => {}, onClose = () => {},
 }) {
   if (!readOnly && !canSandboxClaude) throw new Error('当前系统不支持 Claude Code 的项目写入隔离。');
@@ -836,7 +836,7 @@ function claudeCodeConnection({
     const version = await probeClaude(entry, cwd, timeout, (child) => {
       probeChild = child;
       if (stopped) terminateProcess(child);
-    });
+    }, sandbox);
     probeChild = null;
     if (stopped) throw new Error('Claude Code 会话已停止');
     initialized = true;
@@ -876,7 +876,6 @@ function claudeCodeConnection({
       let partialText = false;
       let anyText = false;
       let answer = '';
-      let temp;
       let streamStopReason = '';
       let buffer = '';
       const decoder = new StringDecoder('utf8');
@@ -989,17 +988,8 @@ function claudeCodeConnection({
       };
 
       try {
-        const env = externalAgentEnv();
-        let launch = { command, args };
-        if (!readOnly) {
-          temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-claude-')));
-          env.TMPDIR = temp;
-          launch = confinedClaudeCommand(command, args, cwd, temp);
-        }
-        child = spawn(launch.command, launch.args, {
-          cwd, env, stdio: ['pipe', 'pipe', 'pipe'],
-          detached: process.platform !== 'win32', shell: false, windowsHide: true,
-        });
+        child = spawnSandboxedExternal({ sandbox, command, args, cwd, readOnly,
+          denyWritePaths: readOnly ? [] : [path.join(cwd, '.git')] });
       } catch (error) {
         finish(error);
         return;
@@ -1043,7 +1033,6 @@ function claudeCodeConnection({
       child.once('error', (error) => finish(error));
       child.stdin.on('error', (error) => finish(error));
       child.once('close', (code) => {
-        if (temp) fs.rm(temp, { recursive: true, force: true }, () => {});
         if (settled) return;
         if (cancelled) {
           finish(null, { stopReason: 'cancelled' });
@@ -1094,7 +1083,7 @@ function claudeCodeConnection({
   return { request, notify, stop };
 }
 
-function probeClaude(entry, cwd, timeout, onSpawn) {
+function probeClaude(entry, cwd, timeout, onSpawn, sandbox) {
   const command = commandOf(entry);
   const args = argsOf(entry);
   assertSafeClaudeArgs(args);
@@ -1102,10 +1091,7 @@ function probeClaude(entry, cwd, timeout, onSpawn) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer;
-    const child = spawn(command, args, {
-      cwd, env: externalAgentEnv(), stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32', shell: false, windowsHide: true,
-    });
+    const child = spawnSandboxedExternal({ sandbox, command, args, cwd, readOnly: true, probe: true, stdin: 'ignore' });
     try { onSpawn?.(child); } catch {}
     let output = '';
     const finish = (error, value) => {

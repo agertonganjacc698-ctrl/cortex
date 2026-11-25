@@ -1934,6 +1934,7 @@ async function executeProfileHandoff(
 
       const engineOptions = {
         profile: targetProfile,
+        initialBoundary: effectiveBoundary,
         control,
         timeoutMs: effectiveTimeoutMs,
         approved: false,
@@ -2655,6 +2656,130 @@ async function installRea() {
  */
 function worktreeBindingModulePath() {
   return path.join(__dirname, 'worktree-binding.mjs');
+}
+
+function pathContains(root, item) {
+  const rel = path.relative(root, item);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function assertTrustedExecutionWorkspace(workspace) {
+  const work = fs.realpathSync(workspace);
+  let engine;
+  try { engine = fs.realpathSync(ENGINE_ENTRY); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  if (engine && pathContains(work, engine)) throw new Error('工作区包含当前 Cortex 引擎，请使用独立安装的运行时');
+  const trusted = [fs.realpathSync(__dirname), path.dirname(fs.realpathSync(process.execPath)),
+    path.dirname(NODE_BIN === 'node' ? fs.realpathSync(process.execPath) : fs.realpathSync(NODE_BIN))];
+  for (const source of trusted) {
+    if (pathContains(work, source) || pathContains(source, work)) throw new Error('工作区与正在使用的 Cortex 或 Node 安装目录重叠，请使用独立安装的运行时');
+  }
+  return work;
+}
+
+function copyTrustedDependencyTree(source, destination) {
+  const root = fs.realpathSync(source);
+  const check = (entry, ancestors = new Set()) => {
+    const stat = fs.lstatSync(entry);
+    const real = fs.realpathSync(entry);
+    if (!pathContains(root, real)) throw new Error('受管依赖链接指向安装目录外');
+    if (stat.isSymbolicLink()) {
+      if (ancestors.has(real)) throw new Error('受管依赖包含循环链接');
+      check(real, ancestors);
+      return;
+    }
+    if (stat.isDirectory()) {
+      if (ancestors.has(real)) throw new Error('受管依赖包含循环链接');
+      const next = new Set(ancestors); next.add(real);
+      for (const name of fs.readdirSync(real)) check(path.join(real, name), next);
+    } else if (!stat.isFile()) throw new Error('受管依赖包含无效文件');
+  };
+  check(root);
+  let created = false;
+  const copy = (entry, target) => {
+    const real = fs.realpathSync(entry);
+    if (!pathContains(root, real)) throw new Error('受管依赖链接指向安装目录外');
+    const stat = fs.statSync(real);
+    if (stat.isDirectory()) {
+      fs.mkdirSync(target, { mode: 0o700 });
+      if (target === destination) created = true;
+      for (const name of fs.readdirSync(real)) copy(path.join(real, name), path.join(target, name));
+    } else if (stat.isFile()) fs.copyFileSync(real, target, fs.constants.COPYFILE_EXCL);
+    else throw new Error('受管依赖包含无效文件');
+  };
+  try { copy(root, destination); }
+  catch (error) { if (created) { try { fs.rmSync(destination, { recursive: true, force: true }); } catch {} } throw error; }
+}
+
+// The engine receives only host-built sandbox metadata. The separately copied
+// worker is outside both the writable workspace and scratch directory.
+function createEngineSandboxConfig({ profile, sessionId, workspace, boundary, readOnly = false, interactive = false, managedWorktree = false, runId = '', taskId = '', attempt = 0, actionId = '' }) {
+  const moduleNames = ['tool-sandbox-runtime.mjs', 'tool-file-worker.mjs', 'tool-shell-watchdog.mjs', 'tool-turn-tickets.mjs', 'tool-file-ops.mjs', 'tool-shell-ops.mjs', 'tool-process-sandbox.mjs', 'safe-path-resolution.mjs'];
+  for (const file of moduleNames.map((name) => path.join(__dirname, name))) {
+    if (!fs.statSync(file).isFile()) throw new Error(`隔离模块不可用：${file}`);
+  }
+  const canonicalWorkspace = assertTrustedExecutionWorkspace(workspace);
+  if (!fs.statSync(canonicalWorkspace).isDirectory() || !sessionId || !profile?.id) throw new Error('缺少有效的任务隔离身份');
+  const nodePath = NODE_BIN === 'node' ? process.execPath : fs.realpathSync(NODE_BIN);
+  const systemTemp = process.platform === 'darwin' ? '/private/tmp' : os.tmpdir();
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(systemTemp), 'cortex-tool-'));
+  try {
+    const overlaps = (a, b) => { const rel = path.relative(a, b); return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel)); };
+    const home = fs.realpathSync(os.homedir());
+    if (overlaps(home, base) || overlaps(base, home) || overlaps(canonicalWorkspace, base) || overlaps(base, canonicalWorkspace)) throw new Error('隔离临时目录与宿主目录或工作区冲突');
+    const scratch = path.join(base, 'scratch');
+    const managed = path.join(base, 'managed');
+    fs.mkdirSync(scratch, { mode: 0o700 });
+    fs.mkdirSync(managed, { mode: 0o700 });
+    for (const name of moduleNames) {
+      const dest = path.join(managed, name);
+      fs.copyFileSync(path.join(__dirname, name), dest, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(dest, 0o400);
+    }
+    const extensionDir = path.join(managed, 'extensions');
+    fs.mkdirSync(extensionDir, { mode: 0o700 });
+    const extensionNames = ['cortex-caveman.js', 'cortex-clarify.js', 'cortex-guardrails.js', 'cortex-hooks-parity.js',
+      'cortex-kanban.js', 'cortex-memory.js', 'cortex-profile-settings.js', 'cortex-security.js',
+      'cortex-session-search.js', 'cortex-settings-shim.js', 'cortex-siblings.js', 'cortex-skill-market.js',
+      'cortex-steps.js', 'cortex-subagent.js', 'cortex-workbench-capabilities.js', 'cortex-workspace-browser.js'];
+    const trustedExtensionPaths = [];
+    for (const name of extensionNames) {
+      const source = path.join(__dirname, 'extensions', name);
+      if (!fs.existsSync(source)) throw new Error(`缺少受管扩展：${name}`);
+      const target = path.join(extensionDir, name);
+      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(target, 0o400);
+      trustedExtensionPaths.push(target);
+    }
+    const approval = path.join(extensionDir, 'cortex-approval.js');
+    fs.writeFileSync(approval, APPROVAL_EXT_SOURCE, { mode: 0o400, flag: 'wx' });
+    trustedExtensionPaths.push(approval);
+    const typeboxSource = [path.join(__dirname, 'node_modules', 'typebox'), path.join(__dirname, '..', 'runtime', 'node_modules', 'typebox')].find((entry) => fs.existsSync(entry));
+    if (!typeboxSource) throw new Error('缺少受管扩展依赖 typebox');
+    fs.mkdirSync(path.join(extensionDir, 'node_modules'), { mode: 0o700 });
+    copyTrustedDependencyTree(typeboxSource, path.join(extensionDir, 'node_modules', 'typebox'));
+    const workerPath = path.join(managed, 'tool-file-worker.mjs');
+    const modulePath = path.join(managed, 'tool-sandbox-runtime.mjs');
+    const canonicalNode = fs.realpathSync(nodePath);
+    const homebrewRoot = '/opt/homebrew';
+    const nodeInHomebrew = canonicalNode.startsWith(`${homebrewRoot}${path.sep}`);
+    const config = {
+      version: 1, generation: crypto.randomBytes(24).toString('hex'), interactive,
+      profileId: profile.id, sessionId: String(sessionId), workspace: canonicalWorkspace,
+      runId: String(runId), taskId: String(taskId), attempt: Number(attempt), actionId: String(actionId),
+      hostHome: home, scratch, corePort: PORT,
+      nodePath: canonicalNode, workerPath, trustedReadRoots: nodeInHomebrew ? [homebrewRoot] : [],
+      trustedReadFiles: [canonicalNode, workerPath],
+      trustedExtensionPaths,
+      sensitiveFiles: [profile.authPath, authOverridesPathFor(profile), path.join(CORTEX_AGENT_DIR, 'auth.json')].filter(Boolean),
+      initialBoundary: interactive ? null : boundary, initialReadOnly: interactive || Boolean(readOnly),
+      managedWorktree: managedWorktree ? canonicalWorkspace : '',
+    };
+    return { config, env: { CORTEX_SANDBOX_MODULE: modulePath, CORTEX_SANDBOX_CONFIG: JSON.stringify(config) },
+      cleanup: () => { try { fs.rmSync(base, { recursive: true, force: true }); } catch {} } };
+  } catch (error) {
+    try { fs.rmSync(base, { recursive: true, force: true }); } catch {}
+    throw error;
+  }
 }
 
 function ensureSubagentExtension(agentDir = CORTEX_AGENT_DIR) {
@@ -3740,7 +3865,10 @@ function runProfileSessionPrompt({
     if (signal?.aborted) return resolve({ text: '', error: null, cancelled: true });
 
     let child;
+    let sandbox;
     try {
+      sandbox = createEngineSandboxConfig({ profile, sessionId, workspace: cwd,
+        boundary: readProfileSettings(profile.stateDir).boundary, readOnly: stateless });
       child = spawn(NODE_BIN, args, {
         cwd,
         env: {
@@ -3750,14 +3878,18 @@ function runProfileSessionPrompt({
             CORTEX_CAPABILITY_KIND: capability.kind,
             CORTEX_CAPABILITY_URL: capabilityUrl,
           } : {}),
+          ...sandbox.env,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
       });
     } catch (error) {
+      sandbox?.cleanup();
       resolve({ text: '', error: error.message, cancelled: false });
       return;
     }
+    child.once('close', sandbox.cleanup);
+    child.once('error', sandbox.cleanup);
 
     const killChild = (signal) => {
       if (process.platform !== 'win32' && child.pid) {
@@ -4016,14 +4148,34 @@ function runTaskOnEngine(task, options = {}) {
       readOnly: () => Boolean((typeof capabilityScope === 'function' ? capabilityScope(capabilityAbort?.signal)?.readOnly : capabilityScope?.readOnly) || (readProfileSettings(taskProfile.stateDir).boundary?.toolMode === 'read_only' || initialBoundary?.toolMode === 'read_only')),
     }) : null);
     if (internalLease) childEnv.CORTEX_INTERNAL_TOOL_TOKEN = internalLease.token;
-    const child = spawn(NODE_BIN, args, {
+    let sandbox;
+    try {
+      sandbox = createEngineSandboxConfig({ profile: taskProfile,
+        sessionId: String(task.sessionId || task.id || ''), workspace,
+        runId: task.runId || kanban?.runId, taskId: task.taskId || kanban?.taskId, attempt: task.attempt, actionId: task.actionId,
+        boundary: initialBoundary, readOnly: Boolean(noTools || authoritativeScope?.readOnly || initialBoundary?.toolMode === 'read_only' || authoritativeScope?.additionalBoundary?.toolMode === 'read_only' || planModeFile) });
+      Object.assign(childEnv, sandbox.env);
+    } catch (error) {
+      capabilityLease?.revoke();
+      internalLease?.revoke();
+      resolve({ text: '', error: error.message, effectEvidence: { kind: 'not_dispatched' }, cancelled: false });
+      return;
+    }
+    let child;
+    try { child = spawn(NODE_BIN, args, {
       cwd: workspace,
       env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       // The engine can spawn tool/MCP children. Put it in its own group so a
       // pause/cancel/timeout can terminate the whole subtree.
       detached: process.platform !== 'win32',
-    });
+    }); } catch (error) {
+      sandbox.cleanup(); capabilityLease?.revoke(); internalLease?.revoke();
+      resolve({ text: '', error: error.message, effectEvidence: { kind: 'not_dispatched' }, cancelled: false });
+      return;
+    }
+    child.once('close', sandbox.cleanup);
+    child.once('error', sandbox.cleanup);
     if (internalLease) {
       child.once('close', internalLease.revoke);
       child.once('error', internalLease.revoke);
@@ -5076,16 +5228,38 @@ const runExecutor = createRunExecutor({
       }
     );
   },
-  verify: (run, context = {}) => {
+  verify: async (run, context = {}) => {
     const taskProfile = resolvePersistedRunProfile(run);
-    return verifyRun(run, {
+    const initial = run?.executionPolicy?.boundary || { toolMode: 'read_only' };
+    const additional = run?.kanbanInitialPolicy?.boundary;
+    const checkCommand = (command) => {
+      try {
+        const live = readProfileSettings(taskProfile.stateDir).boundary;
+        for (const boundary of [initial, additional, live].filter(Boolean)) {
+          const decision = evaluateToolCallAgainstBoundary(boundary, { toolName: 'bash', args: { command } });
+          if (!decision.allowed) return decision;
+        }
+        if (run?.readOnly || run?.goalExecutionScope?.readOnly) return { allowed: false, reason: '当前任务为只读范围' };
+        return { allowed: true };
+      } catch { return { allowed: false, reason: '无法核验命令授权范围' }; }
+    };
+    let sandbox;
+    try {
+      sandbox = createEngineSandboxConfig({ profile: taskProfile,
+        sessionId: run?.sessionId || goalRunEffectiveSessionId(run), workspace: run.workspacePath || WORKSPACE_DIR,
+        runId: run.id, boundary: initial, readOnly: Boolean(run?.readOnly || run?.goalExecutionScope?.readOnly || initial.toolMode === 'read_only' || additional?.toolMode === 'read_only') });
+    } catch { /* verifyRun fails closed for command criteria without a scope. */ }
+    try { return await verifyRun(run, {
       workspacePath: run.workspacePath || WORKSPACE_DIR,
       shouldStop: () => Boolean(context?.control?.stopReason),
       beforeCommand: context.beforeCommand,
       onCommandResult: context.onCommandResult,
+      commandSandboxScope: sandbox ? { ...sandbox.config, turnId: sandbox.config.generation,
+        readOnly: sandbox.config.initialReadOnly, noShell: !checkCommand('').allowed } : null,
+      authorizeCommand: checkCommand,
       activeProfileHome: taskProfile.home,
       cortexRoot: CORTEX_DIR,
-    });
+    }); } finally { sandbox?.cleanup(); }
   },
 });
 
@@ -6994,6 +7168,30 @@ function publishWorkbenchUiSecret() {
 // It is never accepted as a host credential and is revoked with its engine.
 const internalToolScopes = new Map();
 const subagentToolLeases = new Map();
+function isAuthorizedSubagentWorktree(parent, childCwd, rootId, subagentId) {
+  if (typeof rootId !== 'string' || !/^[A-Za-z0-9._-]{1,160}$/.test(rootId)) return false;
+  try {
+    const profile = profileRegistry.resolve(parent.profileId);
+    const recordTask = createSubagentStore(profile.stateDir).get(parent.sessionId, subagentId);
+    if (!recordTask || recordTask.status !== 'running' || (recordTask.rootId || recordTask.id) !== rootId || recordTask.isolation !== 'worktree') return false;
+    const taskId = `sub-${crypto.createHash('sha256').update(`${parent.sessionId}\0${rootId}`).digest('hex')}`;
+    const scopeKey = crypto.createHash('sha256').update(`cortex-worktree-binding\0${1}\0${profile.id}\0${taskId}`).digest('hex');
+    const root = fs.realpathSync(path.join(profile.stateDir, 'subagents', 'worktrees'));
+    const bindingDir = fs.realpathSync(path.join(root, '.cortex-bindings'));
+    if (path.dirname(bindingDir) !== root) return false;
+    const bindingPath = path.join(bindingDir, `${scopeKey}.json`);
+    const stat = fs.lstatSync(bindingPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 65536) return false;
+    const record = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+    const parentCwd = fs.realpathSync(parent.cwd);
+    const repo = fs.realpathSync(record.repoRoot);
+    const rel = path.relative(repo, parentCwd);
+    return record.schemaVersion === 1 && record.state === 'active' && record.scopeKey === scopeKey &&
+      record.scope?.profileId === profile.id && record.scope?.taskId === taskId &&
+      fs.realpathSync(record.worktreeRoot) === root && fs.realpathSync(record.worktreePath) === childCwd &&
+      path.dirname(childCwd) === root && (rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)));
+  } catch { return false; }
+}
 function issueInternalToolLease(readScope) {
   const token = crypto.randomBytes(32).toString('hex');
   internalToolScopes.set(token, readScope);
@@ -7218,6 +7416,54 @@ function resolveVerifiedWorkbenchAgentContext(req, url, body = {}) {
 const workspaceBrowser = createWorkspaceBrowser({ corePort: PORT });
 const externalAgents = createExternalAgentManager({
   configFile: path.join(CORTEX_DIR, 'external-agents.json'),
+  createSandbox(context, entry, { probe = false } = {}) {
+    const profile = probe ? profileRegistry.resolve('default') :
+      (context?.profile || profileRegistry.resolve(context?.profileId));
+    const sessionId = probe ? 'external-connection-probe' : String(context?.sessionId || '');
+    const workspace = assertTrustedExecutionWorkspace(probe ? WORKSPACE_DIR : context.cwd);
+    if (!sessionId || !fs.statSync(workspace).isDirectory()) throw new Error('缺少外部 Agent 可信作用域');
+    const home = fs.realpathSync(os.homedir());
+    const tempRoot = fs.realpathSync(process.platform === 'darwin' ? '/private/tmp' : os.tmpdir());
+    const scratch = fs.mkdtempSync(path.join(tempRoot, 'cortex-external-'));
+    const within = (root, item) => { const rel = path.relative(root, item); return !rel || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)); };
+    try {
+      if (within(home, scratch) || within(scratch, home) || within(workspace, scratch) || within(scratch, workspace)) throw new Error('外部 Agent 临时目录与工作区或宿主目录冲突');
+      const executable = fs.realpathSync(entry.command);
+      if (entry.transport === 'codex' && within(workspace, executable)) throw new Error('Codex 登录不能提供给工作区内可写的可执行文件');
+      const node = fs.realpathSync(process.execPath);
+      const trustedReadRoots = [executable, node].some((file) => file.startsWith('/opt/homebrew/')) ? ['/opt/homebrew'] : [];
+      if (entry.transport === 'codex') {
+        const codexDir = path.join(home, '.codex');
+        const credential = path.join(codexDir, 'auth.json');
+        let dirInfo, fd;
+        try {
+          dirInfo = fs.lstatSync(codexDir);
+          if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('Codex 登录目录不可信');
+          fd = fs.openSync(credential, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          const info = fs.fstatSync(fd);
+          if (!info.isFile() || info.nlink !== 1 || info.size > 262144 || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) throw new Error('Codex 登录文件权限或类型不安全');
+          let auth;
+          try { auth = JSON.parse(fs.readFileSync(fd, 'utf8')); } catch { throw new Error('Codex 登录文件格式不受支持'); }
+          if (!auth || typeof auth !== 'object' || Array.isArray(auth) ||
+              (auth.auth_mode != null && auth.auth_mode !== 'apikey') ||
+              typeof auth.OPENAI_API_KEY !== 'string' || !auth.OPENAI_API_KEY.trim() || auth.tokens != null) {
+            throw new Error('当前隔离仅支持 Codex 文件 API key；OAuth 自动刷新与钥匙串登录尚不支持');
+          }
+          const dest = path.join(scratch, '.codex');
+          fs.mkdirSync(dest, { mode: 0o700 });
+          fs.writeFileSync(path.join(dest, 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: auth.OPENAI_API_KEY }), { mode: 0o600, flag: 'wx' });
+        } catch (error) {
+          if (error?.code === 'ENOENT') throw new Error('Codex 文件登录不可用；当前隔离无法使用系统钥匙串登录');
+          throw error;
+        } finally { if (fd !== undefined) fs.closeSync(fd); }
+      }
+      return { probe, config: { workspace, scratch, hostHome: home, profileId: profile.id, sessionId,
+        corePort: PORT, initialReadOnly: probe || context.readOnly === true, trustedReadRoots,
+        trustedReadFiles: [executable, node],
+        sensitiveFiles: [profile.authPath, authOverridesPathFor(profile), path.join(CORTEX_AGENT_DIR, 'auth.json')].filter(Boolean) },
+        cleanup: () => { try { fs.rmSync(scratch, { recursive: true, force: true }); } catch {} } };
+    } catch (error) { try { fs.rmSync(scratch, { recursive: true, force: true }); } catch {} throw error; }
+  },
   authorizeStart(context, request) {
     let resolvedProfile = context?.profile || null;
     if (!resolvedProfile && typeof context?.profileId === 'string' && context.profileId) {
@@ -7714,6 +7960,13 @@ async function handleCoreRequest(req, res) {
     let childCwd;
     try { childCwd = fs.realpathSync(body.cwd); if (!fs.statSync(childCwd).isDirectory()) throw new Error('not directory'); }
     catch { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid subagent cwd' })); return; }
+    let parentCwd;
+    try { parentCwd = fs.realpathSync(parent.cwd); } catch { parentCwd = ''; }
+    const managedWorktree = childCwd !== parentCwd;
+    if (!parentCwd || (managedWorktree && !isAuthorizedSubagentWorktree(parent, childCwd, body.rootId, body.taskId))) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'subagent workspace is outside the authorized scope' })); return;
+    }
     for (const [token, child] of subagentToolLeases) {
       if (child.expiresAt <= Date.now() || !internalToolScopes.get(child.parentToken)?.()) {
         child.revoke(); subagentToolLeases.delete(token);
@@ -7725,14 +7978,25 @@ async function handleCoreRequest(req, res) {
       return;
     }
     const expiresAt = Date.now() + 30 * 60 * 1000;
+    let sandbox;
+    try {
+      const profile = profileRegistry.resolve(parent.profileId);
+      sandbox = createEngineSandboxConfig({ profile, sessionId: parent.sessionId, workspace: childCwd,
+        runId: parent.runId, taskId: body.taskId, attempt: body.attempt,
+        boundary: parent.initialBoundary, managedWorktree,
+        readOnly: Boolean(parent.readOnly?.() || parent.planning?.() || body.readOnly === true || parent.initialBoundary?.toolMode === 'read_only') });
+    } catch (error) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `subagent sandbox unavailable: ${error.message}` })); return;
+    }
     const lease = issueInternalToolLease(() => {
       const current = internalToolScopes.get(parentToken)?.();
       if (!current || Date.now() >= expiresAt) return null;
       return { ...current, canDelegate: false, kanban: null, subagentId: body.taskId, attempt: body.attempt, cwd: childCwd };
     });
-    subagentToolLeases.set(lease.token, { parentToken, expiresAt, revoke: lease.revoke });
+    subagentToolLeases.set(lease.token, { parentToken, expiresAt, revoke: () => { lease.revoke(); sandbox.cleanup(); } });
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ token: lease.token, expiresAt }));
+    res.end(JSON.stringify({ token: lease.token, expiresAt, sandboxEnv: sandbox.env }));
     return;
   }
 
@@ -14727,6 +14991,8 @@ function connectAuthenticatedSocket(ws, req) {
   }
   let turnLeases = null;
   let pendingScopeAck = null;
+  let pendingClearAck = null;
+  let clearTurnPromise = null;
   let ticket = null;
   let directTurnStarted = false;
   let directStopped = false;
@@ -14741,6 +15007,18 @@ function connectAuthenticatedSocket(ws, req) {
   const directApprovals = new Set();
   const revokeTurnLeases = () => {
     if (!turnLeases) return;
+    if (coreProcess?.stdin?.writable && turnLeases.turnId) {
+      const child = coreProcess;
+      const turnId = turnLeases.turnId;
+      const id = `clear-${crypto.randomBytes(12).toString('hex')}`;
+      clearTurnPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { if (pendingClearAck?.id === id) pendingClearAck = null; reject(new Error('引擎隔离撤销确认超时')); }, 5000);
+        pendingClearAck = { id, turnId, resolve: () => { clearTimeout(timer); resolve(); }, reject: (error) => { clearTimeout(timer); reject(error); } };
+        try { child.stdin.write(JSON.stringify({ id, type: 'cortex_clear_turn_scope', turnId }) + '\n'); }
+        catch (error) { pendingClearAck = null; clearTimeout(timer); reject(error); }
+      });
+      clearTurnPromise.catch(() => { try { child.kill('SIGKILL'); } catch {} });
+    }
     turnLeases.capability.revoke();
     turnLeases.internal.revoke();
     workbenchEngineScopes.delete(turnLeases.browserToken);
@@ -15247,18 +15525,24 @@ function connectAuthenticatedSocket(ws, req) {
     args.push('--extension', path.join(__dirname, 'extensions', capabilityExtension));
     runEnv.CORTEX_CAPABILITY_URL = capabilityUrl;
     let child;
+    let sandbox;
     try {
+      sandbox = createEngineSandboxConfig({ profile: currentProfile, sessionId: currentUiSessionId,
+        workspace: currentWorkspaceDir, interactive: true });
       child = spawn(NODE_BIN, args, {
         cwd: currentWorkspaceDir,
-        env: { ...runEnv, CORTEX_WORKSPACE: currentWorkspaceDir },
+        env: { ...runEnv, CORTEX_WORKSPACE: currentWorkspaceDir, ...sandbox.env },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (error) {
+      sandbox?.cleanup();
       releaseCurrentProfileLock();
       sendEvent({ type: 'error', message: `无法启动核心引擎: ${error.message}` });
       return;
     }
     coreProcess = child;
+    child.once('close', sandbox.cleanup);
+    child.once('error', sandbox.cleanup);
     engineApprovalMode = approvalMode;
     child.once('close', () => { if (coreProcess === child) revokeTurnLeases(); });
     coreWorkspaceDir = currentWorkspaceDir;
@@ -15372,6 +15656,14 @@ function connectAuthenticatedSocket(ws, req) {
     // it never issues or rebinds a token to another task.
     if (isRunning && turnLeases && ['message_update', 'tool_execution_start', 'tool_execution_end'].includes(event?.type)) {
       turnLeases.renew();
+    }
+    if (event?.type === 'response' && event.command === 'cortex_clear_turn_scope') {
+      if (pendingClearAck && event.id === pendingClearAck.id) {
+        const pending = pendingClearAck; pendingClearAck = null;
+        if (event.success === true && event.data?.turnId === pending.turnId) pending.resolve();
+        else pending.reject(new Error('引擎拒绝撤销任务隔离范围'));
+      }
+      return;
     }
     if (event?.type === 'response' && event.command === 'cortex_set_turn_scope') {
       if (pendingScopeAck && event.id === pendingScopeAck.id) {
@@ -17156,6 +17448,11 @@ function connectAuthenticatedSocket(ws, req) {
           directDeadline.unref?.();
         }
         revokeTurnLeases();
+        if (clearTurnPromise) {
+          try { await clearTurnPromise; }
+          catch (error) { isRunning = false; sendEvent({ type: 'error', message: error.message }); releaseTurn(); return; }
+          finally { clearTurnPromise = null; }
+        }
         const scope = turnCapabilities;
         if (!scope) { sendEvent({ type: 'error', message: '任务缺少有效会话身份' }); releaseTurn(); return; }
         const scopeChild = coreProcess;
@@ -17178,7 +17475,7 @@ function connectAuthenticatedSocket(ws, req) {
           profileId: scopeProfile.id, sessionId: scopeSession, cwd: scopeCwd, profile: scopeProfile, agent: true,
           initialBoundary: scope.initialBoundary, planning: scope.planning,
         } : null);
-        turnLeases = { capability: capabilityLease, internal: internalLease, browserToken,
+        turnLeases = { capability: capabilityLease, internal: internalLease, browserToken, turnId: scope.runId,
           renew: () => { if (live()) expiresAt = Date.now() + 30 * 60 * 1000; } };
         const scopeId = `scope-${crypto.randomBytes(12).toString('hex')}`;
         try {
@@ -17192,7 +17489,8 @@ function connectAuthenticatedSocket(ws, req) {
               reject: (error) => { clearTimeout(timer); reject(error); } };
             scopeChild.stdin.write(JSON.stringify({ id: scopeId, type: 'cortex_set_turn_scope', turnId: scope.runId,
               capabilityToken: capabilityLease.token, internalToken: internalLease.token, browserToken,
-              approvalMode, boundary: scope.initialBoundary }) + '\n');
+              approvalMode, boundary: scope.initialBoundary,
+              sandboxReadOnly: Boolean(scope.readOnly || scope.planning || scope.initialBoundary?.toolMode === 'read_only') }) + '\n');
           });
           if (!live() || !ticket || ws.readyState !== WebSocket.OPEN) throw new Error('任务已停止');
         } catch (error) {

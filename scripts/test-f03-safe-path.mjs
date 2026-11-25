@@ -44,3 +44,27 @@ test('integrated policy rejects new file below symlinked outside parent', async 
   assert.equal(decision.action, 'block');
   assert.equal(decision.code, 'WORKSPACE_ESCAPE_UNATTENDED');
 });
+
+test('full parity cannot bypass credential or unattended network hard denials', async () => {
+  const { default: extension } = await import('../server/extensions/cortex-security.js');
+  const names = ['CORTEX_SECURITY_MODULE', 'CORTEX_RUN_APPROVAL_MODE', 'CORTEX_UNATTENDED', 'CORTEX_PROFILE_HOME', 'CORTEX_PURGE_PARITY', 'HOME'];
+  const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  try {
+    process.env.CORTEX_SECURITY_MODULE = path.resolve('server/security-policy.mjs');
+    process.env.CORTEX_RUN_APPROVAL_MODE = 'full';
+    process.env.CORTEX_UNATTENDED = '1';
+    process.env.CORTEX_PURGE_PARITY = '1';
+    process.env.CORTEX_PROFILE_HOME = path.join(base, 'home', '.cortex');
+    process.env.HOME = path.join(base, 'home');
+    const handlers = new Map();
+    await extension({ registerFlag() {}, getFlag() {}, on(name, callback) { handlers.set(name, callback); } });
+    const call = handlers.get('tool_call');
+    const ctx = { cwd: workspace, hasUI: false };
+    const secret = await call({ toolName: 'read', input: { path: path.join(base, 'home', '.cortex', 'runtime', 'workbench-ui.token') } }, ctx);
+    const network = await call({ toolName: 'bash', input: { command: 'curl https://example.invalid' } }, ctx);
+    assert.equal(secret?.block, true);
+    assert.equal(network?.block, true);
+  } finally {
+    for (const name of names) original[name] === undefined ? delete process.env[name] : process.env[name] = original[name];
+  }
+});

@@ -19,7 +19,8 @@ import type { SourceInfo } from "../../core/source-info.ts";
 
 export type RpcCommand =
 	// Cortex host-only scoped turn credentials (never part of a prompt).
-	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown> }
+	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown>; sandboxReadOnly: boolean }
+	| { id: string; type: "cortex_clear_turn_scope"; turnId: string }
 	// Prompting
 	| { id?: string; type: "prompt"; message: string; images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
 	| { id?: string; type: "steer"; message: string; images?: ImageContent[] }

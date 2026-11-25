@@ -24,3 +24,13 @@ helper 目前 `network='loopback'` 允许 localhost，`'all'` 允许所有 outbo
 建议 F03 owner 使用合成 HOME、合成 token、临时工作区和假程序，覆盖 workspace JS 插件读取 env/绕过、MCP 继承、shell 和 `pi.exec`、子代理、外部 ACP/CLI 与 verifier 的正反例；每个入口核对非工作区密钥文件、控制面、子进程、符号链接和合法功能。真实模型与真实用户环境不在此轮核验内。以上都是源码证据及建议，未经运行时攻击测试；没有留下进程或创建运行产物。
 
 审阅指纹（SHA-256，可能因并行工作而变化）：`server/tool-process-sandbox.mjs` `07e8ae70c3b484306aacddca951a5cd69e73b6b27bfe2b86ae66e3ddf95ef26d`；`server/cortex-core.mjs` `0afa48f261fe21f6d8fe129adc4e11fa8ca2031e233fb4f811eb11935d30cd3d`；`server/run-verifier.mjs` `b279271a2e912d3feb4ecf331088f8ad6f08145f6656ed14b0ba20290fb02ba0`；`runtime/packages/mcp/src/transports/stdio.ts` `41fde2f0247a6fff5b140d589e2ddea48f97dfafedfe1a3f03b70efddfa8e0c1`。
+
+## 追加：宿主身份、初始化顺序和配置执行入口
+
+复核快照中 `server/cortex-core.mjs` 与 `server/extensions/cortex-subagent.js` 指纹未变。交互 Core 在 `:16667` 保存本回合 profile、canonical cwd、session、runId、boundary/revision，`:17159–17206` 创建 scope、等待匹配 RPC ACK，随后才发送模型 prompt；`runtime/.../rpc-mode.ts:405–424` 校验并设置 `CORTEX_TURN_ID`。这证明的是 prompt 顺序，不证明 ACK 前没有代码执行：引擎启动时加载扩展，MCP 在 `runtime/.../extensions/mcp/index.ts:1112–1149` 的 `session_start` 异步连接启用的服务，可在首个 prompt 之前启动外部进程。需要在进程初始化前确定允许加载内容及启动策略。
+
+`runTaskOnEngine` 不执行上述 scope RPC/ACK，`:3863–4020` 在宿主创建 engine 之前已持有 taskProfile.id、workspace、sessionId、runId、taskId、attempt、actionId、initialBoundary/revision、additionalBoundary 和由 capabilityScope 验证的有效性。Goal 调用者在 `:4990–5060` 从 run/context 组装，live scope 核对当前 run、task、action 和 attempt。每次启动可由宿主新建随机代次，绑定这些宿主字段与 canonical cwd，并在取消、错误和退出时撤销；不要把工具进程自报 env 当成权威。Kanban 的 taskId、runId、claimLock 由宿主传入 `options.kanban`；handoff 的 executionId、attemptId 来自宿主构造的 `engineOptions`，可在明确的宿主 scope 装配时传递。`runProfileSessionPrompt` 是独立 engine spawn（`:3714–3749`），不能漏掉；即使 `--no-tools`，是否 `--no-extensions` 还取决于 `workflowIsolation`。
+
+子代理内部 lease 入口 `:7691–7740` 根据父 lease 派生，但目前 taskId、attempt 和 cwd 来自请求体，仅检查格式及 cwd 为存在的绝对目录，并未证明 cwd 是父授权工作区或宿主管理 worktree。因此，该请求体本身不能成为 F03 目录授权。共享执行须绑定父宿主 canonical workspace；worktree 应核对宿主可信 worktree-binding 的实际绑定记录及子任务身份，不能简单规定必须处在父工作区内部而破坏已支持的 worktree；无法确认则拒绝。
+
+另一个遗漏入口是 `runtime/.../core/resolve-config-value.ts:145–160`：配置值 `!command` 会使用 shell 同步执行；`extensions/mcp/runtime.ts:109,115,229` 的 MCP headers/env/OAuth 和 provider/auth 配置均有该解析链。若配置在 engine 初始化或连接阶段解析，就可能早于 turn ACK；应按配置来源区分可信凭据解析与不可信项目配置，限定或拒绝后者，不能只包常规 shell/extension exec。该文件审阅 SHA-256 `0f53dad47fe5d5d8837c022b7951ccd3bd5a9b577bd662f0986272110e83bcc7`，MCP index `6254e1d8df435b4a57e9c59202a396c960c2c763f016fe2f602a4b35a5f5f054`。以上为静态判断，未对具体启动竞态做动态复现。

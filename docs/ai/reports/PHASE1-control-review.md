@@ -27,3 +27,25 @@ F03第一片消除了“工作区内symlink指向外部且目标文件尚不存�
 ## 私有远端工程节点
 
 `6627561` 已推送，[Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4) 保持草稿。仓库读回 visibility=private；HEAD/基线分别为6627561/36f8b8c，未合并。首次远端 [CI 45710200693](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45710200693) 在构建输入守卫失败：测试fixture仍固定旧patch摘要a73e…，实际lock与已构建patch均为F02的93b73e…。总控将测试预期同步为已核验字节摘要，保留独立计算、精确pin与坏输入拒绝断言；本机构建守卫12/12。日志 `/tmp/cortex-phase1-checkpoint-ci-failed.log`、`/tmp/cortex-phase1-checkpoint-build-guards.log`。新提交远端结果仍须检查，不能用本地760项覆盖这次CI失败。F03生产接线不在该节点中。
+
+修正后的提交 `dbdc09779541d81be40bf765a1479c7817e585d1` 远端 [CI 45710659765](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45710659765) 已成功：构建输入守卫12/12，runtime准备和前端构建通过，Ubuntu核心758通过/2个macOS专项跳过/0失败。完整日志 `/tmp/cortex-phase1-checkpoint-ci-passed.log`。这只验证F03前的节点，后续未提交隔离源码不由此覆盖。
+
+## F03 当前未关闭项（继续审计中）
+
+macOS受限工具、宿主范围、实际Core→RPC→desktop runtime的文件/shell及Subagent共享和真实Git worktree已有合成模型服务证据；读取宿主secret/越界写和Core端口均拒绝。必须用实际子任务内部status验收，早先只看外层tool_finish和产物的通过结论已撤回；正常purge诊断stderr误报为子任务失败的问题修复后，严格复验通过，见F03-runtime-verification。
+
+尚不能接受整个F03：MCP/任意扩展exec/purge与codemode受限执行目前明确拒绝；外部CLI原账号登录尚未安全兼容，Codex只有不刷新的文件API key合成路径已验证，OAuth/钥匙串不能冒充通过。总控已向用户询问是否允许调整此交付范围，未收到答复之前不将功能降级视为原链路已保持。主动setsid脱组子进程在engine强杀后继续写工作区的真实失败断言仍保留；其秘密/控制面隔离仍生效，普通进程组取消与有界返回已测，不能表述为全树撤销完成。此生命周期残余与F09/F12关联，未被日志绿灯消除。
+
+固定上游runtime与产品desktop runtime功能不等价：前者原本无purge builtin，完整桌面能力测试因此失败；不能用它替换现有desktop资源。两套构建、指纹和证据分开，当前桌面源offline build才用于同版stage。真实模型、原生窗口/富文本/CSP/剪贴板及用户接受仍未验收。
+
+## F03 最终本机审计节点
+
+总控独立完整回归先762项760通过/1失败/1跳过，新增F03门禁后782项780通过/1失败/1跳过；唯一失败是旧handoff外部假运行器把日志写在授权workspace外。执行者仅把合成runner/log/project绑定移入工作区，保留主控允许、命名Profile/handoff拒绝外调的原断言，定向2/2；随后总控完整重跑 **782项：781通过、1非macOS专项跳过、0失败**，退出0，`/tmp/cortex-f03-root-core-confirmed.log`。原失败日志 `/tmp/cortex-f03-root-core-preflight.log` 与 `/tmp/cortex-f03-root-core-final.log` 保留。新增票据、宿主scope/安装完整性/Goal、外部协议、Subagent结果和verifier已加入verify-core。
+
+总控用完整desktop build独立跑真实Core→RPC→工具/共享scout-worker/真实Git worktree、权限拒绝/取消/缺scope/purge安全拒绝，退出0；再用stage内Node及stage内engine重跑同一脚本亦退出0，源码Core与stage Core指纹一致。日志 `/tmp/cortex-f03-root-desktop-final.log`、`/tmp/cortex-f03-root-staged-node.log`；夹具仅本机SSE假模型，无计费。Core SHA `2f9b27c1777178167c91a3affd36b294e57eab2e1216e056eb34b805b3e7e557`，desktop entry SHA `2c67d0461b89c4e4e417017bc4808dad841d3a4092135293b671ba50f628a4d1`。stage检查为资源检查，不是已安装App/GUI验收。
+
+总控构建输入守卫12/12（`/tmp/cortex-f03-root-build-guards.log`）；client上游pinned和desktop offline构建分别成功，但产品能力差异仍存在。独立stage-final2的1657项manifest SHA `579e86d772b28d0060c1c52a3941dc527372c7ba3d68ac8730bd76259ea4c2e7`，见F03-client-progress。
+
+**反证没有删除：** 总控在env -i与合成HOME重跑 `scripts/test-f03-tool-sandbox.mjs`，14项中13通过、1失败，退出1；`/tmp/cortex-f03-root-sandbox.log`证明engine被强杀后setsid后代可继续写原workspace，同时独立断言仍拒绝其host secret/Core口访问。该专用脚本要求隔离环境且包含未满足的生命周期验收，未混入普通CI使绿色数目掩盖其失败；F03明确不接受整体交付。此次没有删除/放松该断言，没有把不支持能力记为成功。
+
+当前不合并PR、不发布、不把安全降级视作保住全部原链路。外部原登录取舍等待用户答复；MCP/扩展兼容与脱组/临时凭据崩溃生命周期继续按窄卡处理。既有三模式、Profile专家分工、Subagent、Bot条件后台、旧存储语义不改产品决定。回退仅针对本轮候选，不能恢复匿名管理入口或裸工具执行；默认保留当前已安装App和主分支。

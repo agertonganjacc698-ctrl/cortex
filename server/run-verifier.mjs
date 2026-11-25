@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { classifyCommand, MODE_UNATTENDED } from './security-policy.mjs';
 import { verificationEnv } from './task-env.mjs';
+import { createMacToolSandbox } from './tool-process-sandbox.mjs';
 
 const MAX_EVIDENCE = 2000;
 export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
@@ -537,123 +538,66 @@ function getField(value, field) {
     }, value);
 }
 
-/**
- * Run a verification command once asynchronously so pause/cancel can still be
- * serviced while it runs. shouldStop() lets the executor abort promptly.
- * Kept as a single-attempt primitive; retry policy lives in
- * runCommandWithRetries so a passing gate is never retried.
- *
- * The command runs in a non-login `/bin/sh -c` with an allowlisted environment
- * (never the server's full process env). `-c` is used deliberately: a login
- * shell would source profile files and could re-introduce arbitrary state.
- */
-function runCommandOnce(
-  command,
-  cwd,
-  timeoutMs,
-  shouldStop,
-  env = verificationEnv()
-) {
-  if (!command) {
-    return Promise.resolve({
-      status: 'manual',
-      actual: '未提供验收命令',
-      evidence: '需要人工确认',
-      exitCode: null,
-      durationMs: 0,
-    });
-  }
+/** Run one already-prepared sandboxed command and wait for its process group. */
+export function runCommandOnce(spec, timeoutMs, shouldStop) {
   const startedAt = Date.now();
-  const childEnv = env && typeof env === 'object' ? env : verificationEnv();
   return new Promise((resolve) => {
-    const child = spawn('/bin/sh', ['-c', command], {
-      cwd,
-      env: { ...childEnv },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // Own process group: a timed-out test command often spawns servers.
-      // Killing only the shell leaves them running.
-      detached: process.platform !== 'win32',
-    });
-    let stdout = '';
-    let stderr = '';
-    let done = false;
-    let timer = null;
-    let stopTimer = null;
+    let child;
+    try {
+      child = spawn(spec.command, spec.args, { ...spec.options, detached: true });
+    } catch (error) {
+      resolve({ status: 'blocked', actual: `命令未启动：${error.message}`, evidence: '', exitCode: null,
+        spawnError: true, effectEvidence: { kind: 'not_dispatched' }, durationMs: Date.now() - startedAt });
+      return;
+    }
+    let stdout = '', stderr = '', done = false, timer, stopTimer, killTimer, drainTimer, termination = null;
     const finish = (result) => {
       if (done) return;
       done = true;
-      if (timer) clearTimeout(timer);
-      if (stopTimer) clearInterval(stopTimer);
+      clearTimeout(timer); clearInterval(stopTimer); clearTimeout(killTimer); clearTimeout(drainTimer);
       resolve({ ...result, durationMs: Date.now() - startedAt });
     };
-    const kill = () => {
-      const signal = (name) => {
-        if (process.platform !== 'win32' && child.pid) {
-          try {
-            process.kill(-child.pid, name);
-            return;
-          } catch {}
-        }
-        try { child.kill(name); } catch {}
-      };
-      signal('SIGTERM');
-      const killTimer = setTimeout(() => signal('SIGKILL'), 1500);
-      killTimer.unref?.();
+    const signalGroup = (signal) => {
+      if (child.pid) {
+        try { process.kill(-child.pid, signal); return; } catch {}
+      }
+      try { child.kill(signal); } catch {}
     };
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.length > 4 * 1024 * 1024) {
-        stdout = stdout.slice(-2 * 1024 * 1024);
-      }
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString();
-      if (stderr.length > 4 * 1024 * 1024) {
-        stderr = stderr.slice(-2 * 1024 * 1024);
-      }
-    });
-    child.on('error', (error) => {
-      finish({
-        status: 'failed',
-        actual: `命令无法执行：${error.message}`,
-        evidence: truncate(`${stdout}${stderr}`),
-        exitCode: null,
-        spawnError: true,
-      });
-    });
+    const terminate = (reason) => {
+      if (done || termination) return;
+      termination = reason;
+      signalGroup('SIGTERM');
+      killTimer = setTimeout(() => signalGroup('SIGKILL'), 1000);
+      killTimer.unref?.();
+      // Descendants may leave the process group while holding a pipe. Bound
+      // the wait and report uncertain cleanup; never treat it as retry-safe.
+      drainTimer = setTimeout(() => {
+        child.stdout?.destroy(); child.stderr?.destroy();
+        finish({ status: 'failed', actual: reason === 'timeout' ? '验收命令超时，后代进程清理未确认' : '验收已中止，后代进程清理未确认',
+          evidence: truncate(`${stdout}${stderr}`), exitCode: null, cleanupIncomplete: true,
+          ...(reason === 'timeout' ? { timedOut: true } : { aborted: true }) });
+      }, 2500);
+      drainTimer.unref?.();
+    };
+    child.stdout.on('data', (chunk) => { stdout += chunk; if (stdout.length > 4 * 1024 * 1024) stdout = stdout.slice(-2 * 1024 * 1024); });
+    child.stderr.on('data', (chunk) => { stderr += chunk; if (stderr.length > 4 * 1024 * 1024) stderr = stderr.slice(-2 * 1024 * 1024); });
+    child.on('error', (error) => finish({ status: 'blocked', actual: `命令无法启动：${error.message}`,
+      evidence: truncate(`${stdout}${stderr}`), exitCode: null, spawnError: true,
+      ...(!child.pid ? { effectEvidence: { kind: 'not_dispatched' } } : {}) }));
     child.on('close', (code) => {
-      finish({
-        status: 'failed',
-        actual: `exit=${code}`,
-        exitCode: code,
-        evidence: truncate(`${stdout}${stderr}`),
-      });
+      // The group may contain descendants that outlive the shell leader.
+      if (termination && child.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+      finish({ status: 'failed', actual: termination === 'timeout' ? '验收命令超时' :
+        termination === 'aborted' ? '验收因暂停或取消而中止' : `exit=${code}`,
+        exitCode: code, evidence: truncate(`${stdout}${stderr}`),
+        ...(termination === 'timeout' ? { timedOut: true } : {}),
+        ...(termination === 'aborted' ? { aborted: true } : {}) });
     });
-    timer = setTimeout(() => {
-      kill();
-      finish({
-        status: 'failed',
-        actual: '验收命令超时',
-        evidence: truncate(`${stdout}${stderr}`),
-        exitCode: null,
-        timedOut: true,
-      });
-    }, normalizeTimeoutMs(timeoutMs));
+    timer = setTimeout(() => terminate('timeout'), normalizeTimeoutMs(timeoutMs));
     if (typeof shouldStop === 'function') {
-      stopTimer = setInterval(() => {
-        if (done) return;
-        if (shouldStop()) {
-          kill();
-          finish({
-            status: 'failed',
-            actual: '验收因暂停或取消而中止',
-            evidence: truncate(`${stdout}${stderr}`),
-            exitCode: null,
-            aborted: true,
-          });
-        }
-      }, 200);
+      stopTimer = setInterval(() => { if (shouldStop()) terminate('aborted'); }, 200);
       stopTimer.unref?.();
+      if (shouldStop()) terminate('aborted');
     }
   });
 }
@@ -703,16 +647,15 @@ async function runCommandWithRetries(command, cwd, options = {}) {
         evidence: '',
         exitCode: null,
         aborted: true,
+        ...(attempts.length === 0 ? { effectEvidence: { kind: 'not_dispatched' } } : {}),
         durationMs: 0,
       };
       break;
     }
     last = await runCommandOnce(
-      command,
-      cwd,
+      options.sandboxSpec,
       options.timeoutMs,
-      shouldStop,
-      options.env || verificationEnv()
+      shouldStop
     );
     attempts.push({
       attempt,
@@ -727,7 +670,7 @@ async function runCommandWithRetries(command, cwd, options = {}) {
       !last.spawnError &&
       last.exitCode === expectedExitCode;
     if (passed) break;
-    if (last.aborted || last.spawnError || options.hostVerifiedReadOnly !== true) break;
+    if (last.aborted || last.spawnError || last.cleanupIncomplete || options.hostVerifiedReadOnly !== true) break;
     if (attempt <= retries) {
       const stopped = await delayWithStop(retryDelayMs, shouldStop);
       if (stopped) {
@@ -912,6 +855,47 @@ async function verifyOne(criterion, workspace, options) {
         '授权缺少有效的权限模式（ask/smart/full），命令未执行。'
       );
     }
+    // Scope comes only from the trusted host, never from acceptance criteria.
+    const scope = options.commandSandboxScope;
+    if (!scope || typeof scope.readOnly !== 'boolean' || typeof scope.noShell !== 'boolean' ||
+        !['workspace', 'scratch', 'hostHome', 'profileId', 'sessionId', 'turnId'].every(
+          (key) => typeof scope[key] === 'string' && scope[key].length > 0
+        )) {
+      return blockedCommandResult(base, criterion, 'SANDBOX_SCOPE_MISSING', '缺少宿主提供的命令隔离范围，未执行。');
+    }
+    if ((options.run?.profileId && options.run.profileId !== scope.profileId) ||
+        (options.run?.sessionId && options.run.sessionId !== scope.sessionId)) {
+      return blockedCommandResult(base, criterion, 'SANDBOX_SCOPE_MISMATCH', '命令隔离身份与运行不一致，未执行。');
+    }
+    if (scope.noShell) {
+      return blockedCommandResult(base, criterion, 'SHELL_FORBIDDEN', '当前任务禁止 shell，验收命令未执行。');
+    }
+    try {
+      if (typeof options.authorizeCommand !== 'function') {
+        return blockedCommandResult(base, criterion, 'BOUNDARY_REQUIRED', '缺少宿主命令权限检查，未执行。');
+      }
+      const authorization = options.authorizeCommand(criterion.command);
+      if (!authorization || authorization.allowed !== true) {
+        return blockedCommandResult(base, criterion, authorization?.code || 'BOUNDARY_BLOCKED',
+          authorization?.reason || '命令未通过任务权限检查，未执行。');
+      }
+    } catch (error) {
+      return blockedCommandResult(base, criterion, 'BOUNDARY_ERROR', `命令权限检查失败，未执行：${error?.message || error}`);
+    }
+    let sandboxSpec;
+    try {
+      if (fs.realpathSync.native(scope.workspace) !== fs.realpathSync.native(cwd)) throw new Error('隔离工作区与授权工作区不一致');
+      sandboxSpec = createMacToolSandbox({ workspace: scope.workspace, scratch: scope.scratch,
+        hostHome: scope.hostHome, profileId: scope.profileId, sessionId: scope.sessionId,
+        managedWorktree: scope.managedWorktree, readOnly: scope.readOnly,
+        trustedReadRoots: scope.trustedReadRoots || [], trustedReadFiles: scope.trustedReadFiles || [],
+        sensitiveFiles: scope.sensitiveFiles || [], corePort: scope.corePort,
+        executable: '/bin/sh', args: ['-c', criterion.command], network: 'none', stdin: 'ignore' });
+      // This constant is the existing verification marker, not inherited host state.
+      sandboxSpec.options.env = { ...sandboxSpec.options.env, CORTEX_RUN_VERIFY: '1' };
+    } catch (error) {
+      return blockedCommandResult(base, criterion, 'SANDBOX_UNAVAILABLE', `命令隔离不可用，未执行：${error?.message || error}`);
+    }
     const commandGate = typeof options.beforeCommand === 'function'
       ? await options.beforeCommand(criterion) : null;
     if (commandGate?.check) return commandGate.check;
@@ -932,9 +916,9 @@ async function verifyOne(criterion, workspace, options) {
       retryDelayMs: criterion.retryDelayMs,
       expectedExitCode: expectedCode,
       shouldStop: options.shouldStop,
-      env: options.commandEnv || verificationEnv(),
+      sandboxSpec,
     });
-    const status = result.passed ? 'passed' : 'failed';
+    const status = result.passed ? 'passed' : result.effectEvidence?.kind === 'not_dispatched' ? 'blocked' : 'failed';
     const attemptNote = result.attempts > 1 ? `（共 ${result.attempts} 次尝试）` : '';
     const summary = `attempts=${result.attempts} exit=${
       result.exitCode ??
@@ -951,6 +935,8 @@ async function verifyOne(criterion, workspace, options) {
       durationMs: result.durationMs,
       ...(result.timedOut ? { timedOut: true } : {}),
       ...(result.aborted ? { aborted: true } : {}),
+      ...(result.cleanupIncomplete ? { cleanupIncomplete: true } : {}),
+      ...(result.effectEvidence?.kind === 'not_dispatched' ? { effectEvidence: result.effectEvidence } : {}),
     };
     if (typeof options.onCommandResult === 'function') await options.onCommandResult(criterion, check, commandGate);
     return check;

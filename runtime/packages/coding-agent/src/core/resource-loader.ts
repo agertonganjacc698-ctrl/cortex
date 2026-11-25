@@ -8,6 +8,27 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
 
 export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
 
+// Cortex only loads host-copied extension snapshots, never workspace JavaScript.
+function cortexExtensionPaths(paths: string[]): string[] {
+	if (process.env.CORTEX_BRIDGE !== "1") return paths;
+	let config: { trustedExtensionPaths?: unknown };
+	try { config = JSON.parse(process.env.CORTEX_SANDBOX_CONFIG || ""); } catch { throw new Error("缺少宿主扩展隔离配置"); }
+	if (!Array.isArray(config.trustedExtensionPaths) || !config.trustedExtensionPaths.every((entry) => typeof entry === "string" && entry.startsWith("/"))) throw new Error("无效的受管扩展列表");
+	const managed = new Map<string, string>();
+	for (const path of config.trustedExtensionPaths as string[]) {
+		const name = basename(path);
+		if (managed.has(name) || !existsSync(path)) throw new Error("受管扩展缺失或重名");
+		managed.set(name, path);
+	}
+	const required = ["cortex-approval.js", "cortex-profile-settings.js", "cortex-subagent.js", "cortex-security.js", "cortex-guardrails.js"];
+	for (const name of required) if (!managed.has(name)) throw new Error(`受管授权扩展缺失: ${name}`);
+	const result = paths.flatMap((path) => path.startsWith("builtin:") ? [path] : managed.has(basename(path)) ? [managed.get(basename(path))!] : []);
+	for (const name of required) if (!result.includes(managed.get(name)!)) result.push(managed.get(name)!);
+	return [...new Set(result)];
+}
+
+
+
 import { canonicalizePath, isLocalPath, isPathWithin, pathsEqual, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
 import { createEventBus, type EventBus } from "./event-bus.ts";
@@ -606,7 +627,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const cliEnabledPrompts = getEnabledPaths(cliExtensionPaths.prompts);
 		const cliEnabledThemes = getEnabledPaths(cliExtensionPaths.themes);
 
-		const extensionPaths = (
+		const extensionPaths = cortexExtensionPaths(
 			this.noExtensions ? cliEnabledExtensions : this.mergePaths(cliEnabledExtensions, enabledExtensions)
 		).filter(
 			(path) =>
@@ -718,7 +739,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const cliEnabledExtensions = cliExtensionPaths.extensions.filter((r) => r.enabled).map((r) => r.path);
 		// Built-in extensions wait for the final pass: project settings can disable them, and a loaded
 		// extension cannot be unloaded.
-		const extensionPaths = (
+		const extensionPaths = cortexExtensionPaths(
 			this.noExtensions ? cliEnabledExtensions : this.mergePaths(cliEnabledExtensions, enabledExtensions)
 		).filter((path) => !path.startsWith(BUILTIN_PATH_PREFIX));
 		const metadataByPath = new Map(

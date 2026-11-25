@@ -666,9 +666,12 @@ export function createRunExecutor({
         const live = store.getRun(runId);
         if (!live) return;
         const actions = (live.verificationActions || []).map((action) => action.id !== gate.actionId ? action : {
-          ...action, ...(check.status === 'passed' ? { effect: 'confirmed', check } : {}), finishedAt: iso(),
+          ...action, ...(check.status === 'passed' ? { effect: 'confirmed', check } :
+            check.effectEvidence?.kind === 'not_dispatched' ? { effect: 'not_dispatched' } : {}), finishedAt: iso(),
         });
-        store.updateRunIf(runId, (current) => current.status === 'verifying' &&
+        store.updateRunIf(runId, (current) =>
+          (current.status === 'verifying' ||
+            (check.effectEvidence?.kind === 'not_dispatched' && ['paused', 'cancelled'].includes(current.status))) &&
           Number(current.plan?.version || 1) === verifiedPlanVersion &&
           Number(current.goal?.version || 1) === verifiedGoalVersion &&
           (current.verificationActions || []).some((action) => action.id === gate.actionId && action.effect === 'unknown'),

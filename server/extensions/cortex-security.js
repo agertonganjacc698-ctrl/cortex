@@ -309,6 +309,13 @@ function purgeParityEnabled() {
 // External-Agent role & handoff boundaries are architectural invariants and
 // MUST NEVER be bypassed by `approvalMode === 'full'` / purge parity.
 const NON_PARITY_BYPASSABLE_CODES = new Set([
+  'CREDENTIAL_PATH',
+  'CREDENTIAL_EXFIL',
+  'OTHER_PROFILE',
+  'UNRESOLVABLE_PATH',
+  'WORKSPACE_ESCAPE_UNATTENDED',
+  'OUTSIDE_WORKSPACE_WRITE_UNATTENDED',
+  'NETWORK_COMMAND_UNATTENDED',
   'PROFILE_EXTERNAL_AGENT_SHELL_DENIED',
   'PROFILE_EXTERNAL_AGENT_MCP_DENIED',
   'HANDOFF_EXTERNAL_AGENT_SHELL_DENIED',

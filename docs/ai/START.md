@@ -1,6 +1,6 @@
 # Cortex 项目上下文与交接入口
 
-2026-11-26 当前执行：按用户授权实施第一阶段 F01–F07。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385`、集成节点 `5511860` 已本地提交。F03生产隔离正在接线，保留其未提交内容，不从 HEAD 覆盖工作区。实际负责人/写入范围看 STATE 和各 F 项卡；[总控审计记录](reports/PHASE1-control-review.md)区分代码检查与原生验收。节点核心760/760及前端检查通过，第一阶段仍未完成，分支已推送至私有 [Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4)，未合并。
+2026-11-26 当前执行：第一阶段 F01–F07 已按 GPT-6.1 Terra High 分工实施，F01/F02/F04/F05/F06/F07 接受代码工程范围；F03 支持面已接线并由总控复验，但原账号登录/MCP兼容与脱组后代生命周期仍未关闭，不接受整体交付。分支 `codex/phase1-production-hardening`，私有 [Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4)，未合并/发布。读 STATE、HANDOFF 和 [总控审计](reports/PHASE1-control-review.md) 后接手；不要用旧上游 runtime 替换 desktop 产品运行时，也不要覆盖待提交/待验内容。
 
 前序规划：[ASSESS-02 清单对照与对齐](tasks/ASSESS-02-checklist-alignment.md) 已形成[执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md)和[对照记录](reports/ASSESS-02-checklist-comparison.md)。当时“只出清单、业务未实施”是历史边界，不能阻止本轮实施；D015–D017 产品决定继续有效，R01/R02 不重复重做。
 

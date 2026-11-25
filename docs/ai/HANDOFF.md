@@ -1,12 +1,13 @@
 # Cortex 当前接手交接
 
-2026-11-26（Asia/Shanghai）当前：按用户授权实施 F01–F07，第一阶段未完成。分支 `codex/phase1-production-hardening`，产品 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385`、集成节点 `5511860` 已本地提交；分支已推送至私有 [Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4)，未合并。F03 真实进程隔离尚有未提交实现/探针，保护现场，不能用 HEAD 覆盖。详见 [STATE](STATE.md)、[总控审计](reports/PHASE1-control-review.md) 和各 F 项卡。
+2026-11-26（Asia/Shanghai）。第一阶段已按GPT-6.1 Terra High实施，但 **F03未整体接受，不能发布**。分支 `codex/phase1-production-hardening`、私有 [Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4)；代码和报告保存为待验候选，未合并、未替换用户App。当前源码/提交以git状态及下列指纹核对，不能从旧HEAD覆盖现场。
 
-- F02 已冻结交 F03 必要 Core/runtime 段，实施报告与隔离 stage final2 已保存；原生未验。F03 runtime/helper 由 f01_client 实施；节点6627561后 f01_server 改为实施 Core scope/初始化与子lease，范围见F03卡。两人先固定配置契约、不共写同一源码段。
-- F04 已工程接受；F05/F07 总控独立复验后接受代码工程范围，尚非候选/用户接受。
-- F06 总控复现重规划绕过并退回补修，随后全量回归又发现 conversational resume 错回200，均已补窄守卫。首轮733项714通过19失败的日志保留；F16分组修正后总控第二轮760/760通过，TypeScript与隔离前端构建通过。F03接线后须重新验证最终同版。
-- 最新新增定向测试须纳入 verify-core；总控负责共享文件/Git。执行者不修改不属自己的源码段或清理测试产物。
-- 无真实模型/付费CLI、用户数据/凭据读取、已安装App替换或清理。F01原生/CSP、F03完整执行链、同版最终候选仍未验；不要把工程测试当发布签收。
+- F01/F02/F04/F05/F06/F07接受代码工程范围；原生CSP/窗口/剪贴板、真实模型和用户接受没有由测试替代。
+- F03已支持实际受限文件/shell、Goal验收、Profile范围和Subagent共享/真实Git worktree；已授权外部假ACP/Codex/Claude协议有合成正反例。总控最终核心782项：781通过、1非macOS专项跳过、0失败；构建守卫12/12。完整日志与限制在[总控审计](reports/PHASE1-control-review.md)。
+- **不能关闭的问题：** 外部原账号登录（OAuth/钥匙串）不能安全复用，用户是否接受本轮降级尚未答复；MCP、扩展exec、purge/codemode及改写shell前缀当前拒绝；主动setsid脱组后代在engine强杀后仍可能运行。底层测试13通过/1失败原样保留，不能宣称全树停止。临时外部凭据正常收尾可清除，强杀/断电残留未解决。
+- 实际desktop源与固定上游runtime功能不等价，后者原本没有purge builtin，不能拿它替换产品。desktop产物 `/tmp/cortex-f03-desktop-check/runtime`，entry SHA `2c67d0461b89c4e4e417017bc4808dad841d3a4092135293b671ba50f628a4d1`；资源 `/tmp/cortex-f03-desktop-stage-final2`、manifest SHA `579e86d772b28d0060c1c52a3941dc527372c7ba3d68ac8730bd76259ea4c2e7`。Core SHA `2f9b27c1777178167c91a3affd36b294e57eab2e1216e056eb34b805b3e7e557`。
+- 子窗口已交报告；总控维护共享文档/Git，运行时/helper由f01_client，Core/外部/Subagent由f01_server，verifier由f06_retry，真实链/fixture由f01_tests负责。后续先解决上述具体兼容和生命周期边界，再补同版原生验收；不因为有阶段节点就重做F01或扩成新权限/凭据平台。
+- 无真实模型/付费CLI调用、真实凭据/用户会话读取、安装包替换或用户缓存/聊天清理。本轮合成HOME、日志、构建资源保留；当前无本轮持续测试服务。清理仍需用户另行同意。
 
 以下为前序规划与交付追溯，历史“仅文档”不是当前授权。
 

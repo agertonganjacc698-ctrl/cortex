@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createExternalAgentManager, detectLocalAgentCommands } from '../server/external-agents.mjs';
+import { fixtureExternalSandbox } from './test-support/f03-external-sandbox.mjs';
 
 // A fake Codex app-server. It speaks the same newline-delimited JSON-RPC as
 // the real CLI and logs argv, cwd and env so tests can assert the policy that
@@ -229,16 +230,20 @@ function makeFixture(t) {
   const claudePath = path.join(dir, 'fake-claude.mjs');
   writeExecutable(codexPath, CODEX_FAKE_SOURCE);
   writeExecutable(claudePath, CLAUDE_FAKE_SOURCE);
-  const manager = createExternalAgentManager({ configFile });
+  const sandbox = fixtureExternalSandbox([codexPath, claudePath]);
+  fixtureScratch.set(dir, sandbox.scratch);
+  const manager = createExternalAgentManager({ configFile, createSandbox: sandbox.createSandbox });
   t.after(() => {
     try { manager.close(); } catch {}
+    sandbox.cleanup();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   return { dir, configFile, codexPath, claudePath, manager };
 }
 
-function logPath(dir, name) { return path.join(dir, `${name}.log`); }
-function statePath(dir, name) { return path.join(dir, `${name}.state.json`); }
+const fixtureScratch = new Map();
+function logPath(dir, name) { return path.join(fixtureScratch.get(dir) || dir, `${name}.log`); }
+function statePath(dir, name) { return path.join(fixtureScratch.get(dir) || dir, `${name}.state.json`); }
 
 function setState(dir, name, value) {
   writeJson(statePath(dir, name), value);
@@ -404,7 +409,9 @@ test('disk scan discovers arbitrary local installations and ACP manifests before
   assert.equal(fs.existsSync(marker), false);
 });
 
-test('codex maps initialize, thread/start, turn/start and deltas into a finished turn', async (t) => {
+const sandboxTest = (name, fn) => test(name, { skip: process.platform !== 'darwin' }, fn);
+
+sandboxTest('codex maps initialize, thread/start, turn/start and deltas into a finished turn', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   manager.saveConnection(codexRecord(dir, codexPath));
   setState(dir, 'codex', { delta: 'codex says hi', status: 'completed' });
@@ -440,7 +447,7 @@ test('codex maps initialize, thread/start, turn/start and deltas into a finished
   assert.equal(argv.includes('danger-full-access'), false);
 });
 
-test('codex reports truncation as failed and interrupt as cancelled', async (t) => {
+sandboxTest('codex reports truncation as failed and interrupt as cancelled', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   manager.saveConnection(codexRecord(dir, codexPath));
   const context = contextFor(dir);
@@ -467,7 +474,7 @@ test('codex reports truncation as failed and interrupt as cancelled', async (t) 
   assert.match(readLog(dir, 'codex'), /turn\/interrupt/);
 });
 
-test('codex read-only uses read-only sandbox; generic ACP read-only is refused', async (t) => {
+sandboxTest('codex read-only uses read-only sandbox; generic ACP read-only is refused', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   manager.saveConnection(codexRecord(dir, codexPath));
   manager.saveConnection({
@@ -490,7 +497,7 @@ test('codex read-only uses read-only sandbox; generic ACP read-only is refused',
   );
 });
 
-test('codex never accepts an approval request', async (t) => {
+sandboxTest('codex never accepts an approval request', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   manager.saveConnection(codexRecord(dir, codexPath));
   setState(dir, 'codex', { delta: 'continued', permission: true, status: 'completed' });
@@ -506,7 +513,7 @@ test('codex never accepts an approval request', async (t) => {
   assert.doesNotMatch(log, /permission:.*accept/);
 });
 
-test('codex connection projects gate the working directory and confine readiness tests', async (t) => {
+sandboxTest('codex connection projects gate the working directory and confine readiness tests', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-local-agents-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
@@ -535,7 +542,7 @@ test('codex connection projects gate the working directory and confine readiness
   assert.doesNotMatch(readLog(dir, 'codex').slice(beforeReadiness.length), /thread\/start/);
 });
 
-test('codex uses one process and one thread per runner session', async (t) => {
+sandboxTest('codex uses one process and one thread per runner session', async (t) => {
   const { dir, codexPath, manager } = makeFixture(t);
   manager.saveConnection(codexRecord(dir, codexPath));
   setState(dir, 'codex', { delta: 'parallel', status: 'completed' });
@@ -554,7 +561,7 @@ test('codex uses one process and one thread per runner session', async (t) => {
   assert.ok(new Set(pids).size >= 2);
 });
 
-test('claude-code streams partials, disables tools, and requires an approved project for writing', async (t) => {
+sandboxTest('claude-code streams partials, disables tools, and requires an approved project for writing', async (t) => {
   const { dir, claudePath, manager } = makeFixture(t);
   manager.saveConnection(claudeRecord(dir, claudePath));
   setState(dir, 'claude', { partial: 'claude says hi', subtype: 'success' });
@@ -592,7 +599,7 @@ test('claude-code streams partials, disables tools, and requires an approved pro
   assert.ok(promptArgv.includes('--strict-mcp-config'));
 });
 
-test('claude-code distinguishes truncation, missing finish and read-only policy violations', async (t) => {
+sandboxTest('claude-code distinguishes truncation, missing finish and read-only policy violations', async (t) => {
   const { dir, claudePath, manager } = makeFixture(t);
   manager.saveConnection(claudeRecord(dir, claudePath));
   const context = contextFor(dir, { readOnly: true });
@@ -639,7 +646,7 @@ test('claude-code distinguishes truncation, missing finish and read-only policy 
   assert.match(toolUse.error, /只读模式下尝试使用工具/);
 });
 
-test('claude-code resumes its own external session and kills an active child on cancel', async (t) => {
+sandboxTest('claude-code resumes its own external session and kills an active child on cancel', async (t) => {
   const { dir, claudePath, manager } = makeFixture(t);
   manager.saveConnection(claudeRecord(dir, claudePath));
   setState(dir, 'claude', {
@@ -685,7 +692,7 @@ test('claude-code resumes its own external session and kills an active child on 
   );
 });
 
-test('claude-code readiness probes --version without a prompt', async (t) => {
+sandboxTest('claude-code readiness probes --version without a prompt', async (t) => {
   const { dir, claudePath, manager } = makeFixture(t);
   manager.saveConnection(claudeRecord(dir, claudePath));
 
