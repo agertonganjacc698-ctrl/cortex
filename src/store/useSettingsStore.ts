@@ -1,3 +1,4 @@
+import { coreFetch } from '../lib/coreAuth';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { ModelConfig, SkillConfig, RagCollection, TokenStats, CoreBridgeConfig, ApprovalMode } from '../types';
@@ -153,7 +154,7 @@ function bridgeUrl(path: string): string {
 }
 
 async function bridgeRequest(path: string, init?: RequestInit) {
-  const res = await fetch(bridgeUrl(path), { cache: 'no-store', ...(init || {}) });
+  const res = await coreFetch(bridgeUrl(path), { cache: 'no-store', ...(init || {}) });
   if (!res.ok) {
     let detail = '';
     try {
@@ -256,7 +257,7 @@ export const useSettingsStore = create<SettingsStore>()(
         // an id in the newly selected profile.
         if (!model) return;
         try {
-          await fetch(bridgeUrl(profilePath('/api/models/delete', profileId)), {
+          await coreFetch(bridgeUrl(profilePath('/api/models/delete', profileId)), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ provider: model.provider, modelId: model.modelId || model.id }),
@@ -298,7 +299,7 @@ export const useSettingsStore = create<SettingsStore>()(
           // Use the full catalog: /api/models/custom only reads models.json and
           // returns an empty list while a provider is configured but its model
           // array has not been populated yet (common right after saving a key).
-          const modelsRes = await fetch(bridgeUrl(profilePath('/api/models', profileId))).catch(
+          const modelsRes = await coreFetch(bridgeUrl(profilePath('/api/models', profileId))).catch(
             () => null
           );
           let engineModels: any[] = [];
@@ -373,7 +374,7 @@ export const useSettingsStore = create<SettingsStore>()(
         const profileId = selectedProfileId();
         const epoch = profileEpoch;
         try {
-          const res = await fetch(bridgeUrl(profilePath('/api/models/save-key', profileId)), {
+          const res = await coreFetch(bridgeUrl(profilePath('/api/models/save-key', profileId)), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ provider, apiKey }),
@@ -399,7 +400,7 @@ export const useSettingsStore = create<SettingsStore>()(
       }) => {
         const profileId = selectedProfileId();
         try {
-          const res = await fetch(bridgeUrl(profilePath('/api/models/probe', profileId)), {
+          const res = await coreFetch(bridgeUrl(profilePath('/api/models/probe', profileId)), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(params),
@@ -420,7 +421,7 @@ export const useSettingsStore = create<SettingsStore>()(
         const profileId = selectedProfileId();
         const epoch = profileEpoch;
         try {
-          const res = await fetch(bridgeUrl(profilePath('/api/models/save-custom', profileId)), {
+          const res = await coreFetch(bridgeUrl(profilePath('/api/models/save-custom', profileId)), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(model),

@@ -21,6 +21,7 @@ function coreBridgePlugin() {
         child = spawn(process.execPath, ['server/cortex-core.mjs'], {
           cwd: __dirname,
           stdio: 'inherit',
+          env: { ...process.env, CORTEX_DEV_UI_ORIGIN: 'http://localhost:1420' },
         })
         startedByUs = true
         child.on('exit', () => {

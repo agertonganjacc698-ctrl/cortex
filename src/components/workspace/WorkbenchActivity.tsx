@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useMemo, useState } from 'react';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { useSubagentStore } from '../../store/useSubagentStore';
@@ -13,7 +14,7 @@ const sectionClass = 'space-y-2 border-t border-slate-200/70 py-3 first:border-t
 const headingClass = 'text-xs font-semibold text-slate-800';
 
 export async function revealWorkspacePath(path: string) {
-  const response = await fetch(`${WORKBENCH_BASE}/api/open-finder`, {
+  const response = await coreFetch(`${WORKBENCH_BASE}/api/open-finder`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
   });
   await workbenchJson(response, '无法打开目录');
@@ -54,7 +55,7 @@ export function WorkbenchActivity({ scope: options, context, messages, active, r
   async function clearProgress() {
     const query = new URLSearchParams({ workspace: root, profile: profileId, projectId: projectId || '' });
     try {
-      await workbenchJson(await fetch(`${WORKBENCH_BASE}/api/project/memory?${query}`, { method: 'DELETE' }), '无法清空当前项目的进度');
+      await workbenchJson(await coreFetch(`${WORKBENCH_BASE}/api/project/memory?${query}`, { method: 'DELETE' }), '无法清空当前项目的进度');
       setProgressError('');
       refresh();
     } catch (reason) { setProgressError(workbenchError(reason)); }

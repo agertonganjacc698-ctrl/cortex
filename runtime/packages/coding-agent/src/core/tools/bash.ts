@@ -88,6 +88,8 @@ export interface BashOperations {
 			signal?: AbortSignal;
 			timeout?: number;
 			env?: NodeJS.ProcessEnv;
+			toolCallId?: string;
+			originalCommand?: string;
 		},
 	) => Promise<{ exitCode: number | null }>;
 }
@@ -394,6 +396,8 @@ export function createShellToolDefinition(
 						signal,
 						timeout,
 						env: spawnContext.env,
+						toolCallId: _toolCallId,
+						originalCommand: command,
 					});
 					exitCode = result.exitCode;
 				} catch (err) {

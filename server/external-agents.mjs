@@ -1,11 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import {
-  codexConnection, claudeCodeConnection, detectLocalAgentCommands, externalAgentEnv, localExecutableIdentity, scanLocalAgentDisks,
+  codexConnection, claudeCodeConnection, detectLocalAgentCommands, spawnSandboxedExternal, localExecutableIdentity, scanLocalAgentDisks,
 } from './external-agent-protocols.mjs';
 
 export { detectLocalAgentCommands } from './external-agent-protocols.mjs';
@@ -303,11 +302,8 @@ function writeConfigDocument(file, document) {
   }
 }
 
-function acpConnection({ entry, cwd, onUpdate, onDiagnostic, onClose }) {
-  const child = spawn(entry.command, entry.args, {
-    cwd, env: externalAgentEnv(), stdio: ['pipe', 'pipe', 'pipe'],
-    detached: process.platform !== 'win32', shell: false, windowsHide: true,
-  });
+function acpConnection({ entry, cwd, readOnly, sandbox, onUpdate, onDiagnostic, onClose }) {
+  const child = spawnSandboxedExternal({ sandbox, command: entry.command, args: entry.args, cwd, readOnly });
   const pending = new Map();
   const decoder = new StringDecoder('utf8');
   let buffer = '';
@@ -449,7 +445,7 @@ function stopFailureMessage(stopReason, toolError) {
 
 // Implemented transports can provide the same request/notify/stop connection
 // interface. Registration is local operator configuration, never task input.
-export function createExternalAgentManager({ configFile = defaultConfigFile, transports = defaultTransports, diskScanRoots, authorizeStart = null } = {}) {
+export function createExternalAgentManager({ configFile = defaultConfigFile, transports = defaultTransports, diskScanRoots, authorizeStart = null, createSandbox = null } = {}) {
   if (typeof configFile !== 'string' || !configFile) {
     throw new TypeError('createExternalAgentManager requires a configFile');
   }
@@ -511,7 +507,12 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
 
   function fail(run, error) {
     run.status = run.status === 'stopping' ? 'cancelled' : 'failed';
-    if (run.status === 'failed') run.error = String(error.message || error).slice(0, 800);
+    if (run.status === 'failed') {
+      const loginNote = run.transport === 'claude-code'
+        ? '；隔离会话无法使用宿主钥匙串或原 Claude 登录，请检查该 CLI 支持的隔离登录方式'
+        : '';
+      run.error = (String(error.message || error) + loginNote).slice(0, 800);
+    }
     run.updated = Date.now();
   }
 
@@ -575,6 +576,7 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
     if (!readOnly && (agent.projects !== undefined || ['codex', 'claude-code'].includes(agent.transport))) {
       runCwd = projectCwd(context.cwd, agent.projects ?? []);
     }
+    if (typeof createSandbox !== 'function') throw new Error('外部 Agent 隔离不可用，未启动');
     if ([...runs.values()].filter(active).length >= 8) throw new Error('外部 Agent 运行数量已达上限');
     if (runs.size >= 80) {
       for (const [id, old] of runs) {
@@ -592,11 +594,14 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
       connection: null, remoteSessionId: '', turn: 0, updated: Date.now(),
       stopReason: null, toolError: null,
     };
+    const sandbox = createSandbox({ ...context, cwd: runCwd, readOnly }, agent, { probe: false });
+    if (!sandbox?.config || typeof sandbox.cleanup !== 'function') throw new Error('外部 Agent 隔离不可用，未启动');
+    run.cleanupSandbox = sandbox.cleanup;
     runs.set(run.id, run);
     void (async () => {
       try {
         run.connection = factory({
-          entry: agent, cwd: run.cwd, readOnly, projects: agent.projects,
+          entry: agent, cwd: run.cwd, readOnly, projects: agent.projects, sandbox,
           onUpdate(value) {
             if (value?.sessionId !== run.remoteSessionId) return;
             const update = value?.update;
@@ -618,10 +623,13 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
           },
           onDiagnostic: (text) => append(run, text),
           onClose(error) {
+            sandbox.cleanup();
             run.connection = null;
             if (active(run)) fail(run, error);
           },
         });
+        const stop = run.connection.stop.bind(run.connection);
+        run.connection.stop = () => { stop(); const timer = setTimeout(sandbox.cleanup, 2500); timer.unref?.(); };
         const agentInfo = await run.connection.request('initialize', initializeParams);
         if (run.status !== 'connecting') return;
         if (agentInfo?.protocolVersion !== 1) throw new Error('此连接需要支持 ACP v1');
@@ -632,7 +640,7 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
         await prompt(run, text);
       } catch (error) {
         if (active(run)) fail(run, error);
-        run.connection?.stop();
+        if (run.connection) run.connection.stop(); else sandbox.cleanup();
       }
     })();
     return summary(run);
@@ -802,16 +810,21 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
     // its legacy writable behavior because it has no read-only guarantee.
     const readOnly = factory.supportsReadOnly === true;
     let connection;
+    if (typeof createSandbox !== 'function') throw new Error('外部 Agent 隔离不可用，未启动');
+    const sandbox = createSandbox(null, agent, { probe: true, cwd: directory });
+    if (!sandbox?.config || typeof sandbox.cleanup !== 'function') throw new Error('外部 Agent 隔离不可用，未启动');
     try {
       connection = factory({
-        entry: agent, cwd: directory, readOnly, projects: agent.projects,
-        onUpdate() {}, onDiagnostic() {}, onClose() {},
+        entry: agent, cwd: directory, readOnly, projects: agent.projects, sandbox,
+        onUpdate() {}, onDiagnostic() {}, onClose() { sandbox.cleanup(); },
       });
       const info = await connection.request('initialize', initializeParams);
       if (info?.protocolVersion !== 1) throw new Error('此连接需要支持 ACP v1');
       return { ok: true, protocolVersion: 1 };
     } finally {
       try { connection?.stop(); } catch {}
+      if (!connection) sandbox.cleanup();
+      else { const timer = setTimeout(sandbox.cleanup, 2500); timer.unref?.(); }
     }
   }
 
@@ -925,6 +938,7 @@ export function createExternalAgentManager({ configFile = defaultConfigFile, tra
       for (const waiter of [...waiters]) waiter.finish(managerClosedError());
       for (const run of runs.values()) {
         try { run.connection?.stop(); } catch {}
+        try { run.cleanupSandbox?.(); } catch {}
       }
     },
   };

@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolvePathWithMissingLeaf } from './safe-path-resolution.mjs';
 
 export const SECURITY_VERSION = 1;
 export const SECURITY_MARKER = '[cortex-security]';
@@ -436,11 +437,13 @@ function resolvePathInfo(rawPath, cwd, options = {}) {
   const baseCwd = resolveAbsolute(cwd || process.cwd(), options);
   const absolute = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(baseCwd, expanded);
   let resolvedAbsolute = null;
+  let resolutionFailed = false;
   try {
-    resolvedAbsolute = realpathSync(absolute);
+    resolvedAbsolute = resolvePathWithMissingLeaf(absolute);
   } catch {
-    // Failure is expected for not-yet-created targets. Deny patterns are
-    // still checked against the lexical path below, which fails closed.
+    // A dangling link, inaccessible ancestor, loop, or non-directory parent
+    // cannot be safely classified from its lexical spelling alone.
+    resolutionFailed = true;
   }
   return {
     raw: rawPath,
@@ -449,6 +452,7 @@ function resolvePathInfo(rawPath, cwd, options = {}) {
     resolvedAbsolute,
     resolved: normalizeForCompare(resolvedAbsolute || absolute),
     resolvedExists: Boolean(resolvedAbsolute),
+    resolutionFailed,
     hasTraversal: hasTraversal(rawPath),
   };
 }
@@ -575,7 +579,7 @@ export function isCredentialPath(input, options = {}) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) return false;
   if (isWindowsDevicePath(rawPath)) return false;
   const info = resolvePathInfo(rawPath, value.cwd, value);
-  return Boolean(findCredentialCategory(info, value));
+  return info.resolutionFailed || Boolean(findCredentialCategory(info, value));
 }
 
 function profileHomesFor(options = {}) {
@@ -657,7 +661,7 @@ export function isOtherProfilePath(input, options = {}) {
   const rawPath = value.path ?? value.filePath ?? value.file_path;
   if (typeof rawPath !== 'string' || !rawPath.trim()) return false;
   const info = resolvePathInfo(rawPath, value.cwd, value);
-  return Boolean(otherProfileCategory(info, value));
+  return info.resolutionFailed || Boolean(otherProfileCategory(info, value));
 }
 
 function secretEnvCategory(info) {
@@ -803,6 +807,9 @@ export function classifyPath(input) {
   }
 
   const info = resolvePathInfo(rawPath, options.cwd, options);
+  if (info.resolutionFailed) {
+    return makeDecision('block', 'UNRESOLVABLE_PATH', `Blocked: ${rawPath} cannot be resolved safely.`, { resolvedPath: info.absolute });
+  }
 
   if (operation === 'write' && isDeviceSink(info)) {
     return makeDecision('allow', 'DEVICE_SINK', `${rawPath} is a safe device sink.`, {

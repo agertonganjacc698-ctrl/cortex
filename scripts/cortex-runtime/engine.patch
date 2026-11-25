@@ -2579,3 +2579,344 @@ index 99bbead..92ebf4a 100644
  	private getCompactionTokenSetting(
  		field: keyof CompactionModelOverride,
  		model?: Pick<Model<string>, "provider" | "id">,
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+index afd8267..53a64c6 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+@@ -402,6 +402,25 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		const id = command.id;
+ 
+ 		switch (command.type) {
++            case "cortex_set_turn_scope": {
++                if (!session.isIdle || session.isCompacting) return error(id, command.type, "session is busy");
++                if (!command.id || !/^[A-Za-z0-9._:-]{1,200}$/.test(command.turnId) ||
++                    ![command.capabilityToken, command.internalToken, command.browserToken].every((token) => typeof token === "string" && /^[a-f0-9]{48,128}$/.test(token)) ||
++                    !["ask", "smart", "full"].includes(command.approvalMode) ||
++                    !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
++                    !["full", "read_only", "no_shell", "custom"].includes(String(command.boundary.toolMode)) ||
++                    !["allowedTools", "disallowedTools", "blockedCommands", "handoffTargets"].every((key) => Array.isArray(command.boundary[key]) && (command.boundary[key] as unknown[]).every((value) => typeof value === "string")) ||
++                    JSON.stringify(command.boundary).length > 32768) {
++                    return error(id, command.type, "invalid turn scope");
++                }
++                process.env.CORTEX_CAPABILITY_TOKEN = command.capabilityToken;
++                process.env.CORTEX_INTERNAL_TOOL_TOKEN = command.internalToken;
++                process.env.CORTEX_WORKBENCH_BROWSER_TOKEN = command.browserToken;
++                process.env.CORTEX_RUN_APPROVAL_MODE = command.approvalMode;
++                process.env.CORTEX_TURN_ID = command.turnId;
++                process.env.CORTEX_TURN_BOUNDARY = JSON.stringify(command.boundary);
++                return success(id, command.type, { turnId: command.turnId });
++            }
+ 			// =================================================================
+ 			// Prompting
+ 			// =================================================================
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-types.ts b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+index 7fc7151..69b4cd9 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-types.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+@@ -18,6 +18,8 @@ import type { SourceInfo } from "../../core/source-info.ts";
+ // ============================================================================
+ 
+ export type RpcCommand =
++	// Cortex host-only scoped turn credentials (never part of a prompt).
++	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown> }
+ 	// Prompting
+ 	| { id?: string; type: "prompt"; message: string; images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
+ 	| { id?: string; type: "steer"; message: string; images?: ImageContent[] }
+diff --git a/packages/coding-agent/src/core/agent-session.ts b/packages/coding-agent/src/core/agent-session.ts
+index 8fcbaa9..00254f0 100644
+--- a/packages/coding-agent/src/core/agent-session.ts
++++ b/packages/coding-agent/src/core/agent-session.ts
+@@ -1,3 +1,6 @@
++import { cortexSandboxEnabled, getCortexSandbox } from "./cortex-sandbox.ts";
++import { detectSupportedImageMimeType } from "../utils/mime.ts";
++import { getShellConfig } from "../utils/shell.ts";
+ /**
+  * AgentSession - Core abstraction for agent lifecycle and session management.
+  *
+@@ -764,19 +767,38 @@ export class AgentSession {
+ 		{ toolCall, args }: BeforeToolCallContext,
+ 		parentToolCallId?: string,
+ 	): Promise<BeforeToolCallResult | undefined> {
++		if (cortexSandboxEnabled) {
++			const source = this._toolDefinitions.get(toolCall.name)?.sourceInfo.path;
++			if (source === "builtin:cortex-purge" || source === "builtin:codemode") {
++				throw new Error("此工具尚不支持受限任务隔离，请使用受限文件或 shell 工具");
++			}
++		}
+ 		const runner = this._extensionRunner;
+ 		if (!runner.hasHandlers("tool_call")) {
++			if (cortexSandboxEnabled) throw new Error("缺少工具安全授权 hook");
+ 			return undefined;
+ 		}
+ 
+ 		try {
+-			return await runner.emitToolCall({
++			const result = await runner.emitToolCall({
+ 				type: "tool_call",
+ 				toolName: toolCall.name,
+ 				toolCallId: toolCall.id,
+ 				...(parentToolCallId ? { parentToolCallId } : {}),
+ 				input: args as Record<string, unknown>,
+ 			});
++			if (cortexSandboxEnabled && !result?.block) {
++				const sandbox = await getCortexSandbox();
++				sandbox.scope();
++				if (toolCall.name === "bash") {
++					const command = (args as Record<string, unknown>).command;
++					if (typeof command !== "string") throw new Error("无效的 shell 命令");
++					sandbox.issue(toolCall.id, command, process.env.CORTEX_UNATTENDED === "1" ? "none" : "approved");
++				} else if (["powershell", "grep", "find", "ls"].includes(toolCall.name)) {
++					throw new Error("此工具尚不支持受限任务隔离");
++				}
++			}
++			return result;
+ 		} catch (err) {
+ 			if (err instanceof Error) {
+ 				throw err;
+@@ -3991,6 +4013,15 @@ export class AgentSession {
+ 		const autoResizeImages = this.settingsManager.getImageAutoResize();
+ 		const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
+ 		const shellPath = this.settingsManager.getShellPath();
++		const sandboxFiles = {
++			readFile: async (file: string) => (await getCortexSandbox()).files.readFile(file),
++			writeFile: async (file: string, content: string) => (await getCortexSandbox()).files.writeFile(file, content),
++			mkdir: async (dir: string) => (await getCortexSandbox()).files.mkdir(dir),
++			accessRead: async (file: string) => (await getCortexSandbox()).files.accessRead(file),
++			accessWrite: async (file: string) => (await getCortexSandbox()).files.accessWrite(file),
++			async *createReadStream(file: string, options: { signal?: AbortSignal }) { yield* (await getCortexSandbox()).files.createReadStream(file, options); },
++			detectImageMimeType: async (file: string) => detectSupportedImageMimeType(await (await getCortexSandbox()).files.sniff(file)),
++		};
+ 		const baseToolDefinitions = this._baseToolsOverride
+ 			? Object.fromEntries(
+ 					Object.entries(this._baseToolsOverride).map(([name, tool]) => [
+@@ -3999,8 +4030,15 @@ export class AgentSession {
+ 					]),
+ 				)
+ 			: createAllToolDefinitions(this._cwd, {
+-					read: { autoResizeImages },
+-					bash: { commandPrefix: shellCommandPrefix, shellPath },
++					read: { autoResizeImages, ...(cortexSandboxEnabled ? { operations: { ...sandboxFiles, access: sandboxFiles.accessRead } } : {}) },
++					write: cortexSandboxEnabled ? { operations: sandboxFiles } : undefined,
++					edit: cortexSandboxEnabled ? { operations: { ...sandboxFiles, access: async (file: string) => { await sandboxFiles.accessRead(file); await sandboxFiles.accessWrite(file); } } } : undefined,
++					bash: { commandPrefix: shellCommandPrefix, shellPath, ...(cortexSandboxEnabled ? { operations: {
++						exec: async (command, cwd, options) => {
++							const shell = getShellConfig(shellPath);
++							return (await getCortexSandbox()).shell({ ...options, command, cwd, shell: shell.shell, shellArgs: shell.args, commandTransport: shell.commandTransport || "argv" });
++						},
++					} } : {}) },
+ 				});
+ 
+ 		this._baseToolDefinitions = new Map(
+diff --git a/packages/coding-agent/src/core/exec.ts b/packages/coding-agent/src/core/exec.ts
+index 4d5d371..7348c93 100644
+--- a/packages/coding-agent/src/core/exec.ts
++++ b/packages/coding-agent/src/core/exec.ts
+@@ -52,6 +52,7 @@ export async function execCommand(
+ 	cwd: string,
+ 	options?: ExecOptions,
+ ): Promise<ExecResult> {
++	if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务暂不支持扩展进程执行");
+ 	const maxBuffer = options?.maxBuffer ?? DEFAULT_EXEC_MAX_BUFFER;
+ 	if (!Number.isInteger(maxBuffer) || maxBuffer < 0 || maxBuffer > bufferConstants.MAX_STRING_LENGTH) {
+ 		throw new RangeError(`maxBuffer must be an integer between 0 and ${bufferConstants.MAX_STRING_LENGTH} bytes`);
+diff --git a/packages/coding-agent/src/core/resolve-config-value.ts b/packages/coding-agent/src/core/resolve-config-value.ts
+index 6d75b00..b5330d4 100644
+--- a/packages/coding-agent/src/core/resolve-config-value.ts
++++ b/packages/coding-agent/src/core/resolve-config-value.ts
+@@ -145,6 +145,7 @@ export function isConfigValueConfigured(config: string, env?: Record<string, str
+ export function resolveConfigValue(config: string, env?: Record<string, string>): string | undefined {
+ 	const reference = parseConfigValueReference(config);
+ 	if (reference.type === "command") {
++		if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务不支持配置命令；请使用明确配置值");
+ 		return executeCommand(reference.config);
+ 	}
+ 	return resolveTemplate(reference.parts, env);
+@@ -196,6 +197,7 @@ function executeWithDefaultShell(command: string): string | undefined {
+ }
+ 
+ function executeCommandUncached(commandConfig: string): string | undefined {
++	if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务不支持配置命令；请使用明确配置值");
+ 	const command = commandConfig.slice(1);
+ 	return process.platform === "win32"
+ 		? (() => {
+diff --git a/packages/coding-agent/src/core/resource-loader.ts b/packages/coding-agent/src/core/resource-loader.ts
+index bb0740e..ca05cac 100644
+--- a/packages/coding-agent/src/core/resource-loader.ts
++++ b/packages/coding-agent/src/core/resource-loader.ts
+@@ -8,6 +8,27 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
+ 
+ export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
+ 
++// Cortex only loads host-copied extension snapshots, never workspace JavaScript.
++function cortexExtensionPaths(paths: string[]): string[] {
++	if (process.env.CORTEX_BRIDGE !== "1") return paths;
++	let config: { trustedExtensionPaths?: unknown };
++	try { config = JSON.parse(process.env.CORTEX_SANDBOX_CONFIG || ""); } catch { throw new Error("缺少宿主扩展隔离配置"); }
++	if (!Array.isArray(config.trustedExtensionPaths) || !config.trustedExtensionPaths.every((entry) => typeof entry === "string" && entry.startsWith("/"))) throw new Error("无效的受管扩展列表");
++	const managed = new Map<string, string>();
++	for (const path of config.trustedExtensionPaths as string[]) {
++		const name = basename(path);
++		if (managed.has(name) || !existsSync(path)) throw new Error("受管扩展缺失或重名");
++		managed.set(name, path);
++	}
++	const required = ["cortex-approval.js", "cortex-profile-settings.js", "cortex-subagent.js", "cortex-security.js", "cortex-guardrails.js"];
++	for (const name of required) if (!managed.has(name)) throw new Error(`受管授权扩展缺失: ${name}`);
++	const result = paths.flatMap((path) => path.startsWith("builtin:") ? [path] : managed.has(basename(path)) ? [managed.get(basename(path))!] : []);
++	for (const name of required) if (!result.includes(managed.get(name)!)) result.push(managed.get(name)!);
++	return [...new Set(result)];
++}
++
++
++
+ import { canonicalizePath, isLocalPath, isPathWithin, pathsEqual, resolvePath } from "../utils/paths.ts";
+ import { stripBom } from "../utils/text.ts";
+ import { createEventBus, type EventBus } from "./event-bus.ts";
+@@ -606,7 +627,7 @@ export class DefaultResourceLoader implements ResourceLoader {
+ 		const cliEnabledPrompts = getEnabledPaths(cliExtensionPaths.prompts);
+ 		const cliEnabledThemes = getEnabledPaths(cliExtensionPaths.themes);
+ 
+-		const extensionPaths = (
++		const extensionPaths = cortexExtensionPaths(
+ 			this.noExtensions ? cliEnabledExtensions : this.mergePaths(cliEnabledExtensions, enabledExtensions)
+ 		).filter(
+ 			(path) =>
+@@ -718,7 +739,7 @@ export class DefaultResourceLoader implements ResourceLoader {
+ 		const cliEnabledExtensions = cliExtensionPaths.extensions.filter((r) => r.enabled).map((r) => r.path);
+ 		// Built-in extensions wait for the final pass: project settings can disable them, and a loaded
+ 		// extension cannot be unloaded.
+-		const extensionPaths = (
++		const extensionPaths = cortexExtensionPaths(
+ 			this.noExtensions ? cliEnabledExtensions : this.mergePaths(cliEnabledExtensions, enabledExtensions)
+ 		).filter((path) => !path.startsWith(BUILTIN_PATH_PREFIX));
+ 		const metadataByPath = new Map(
+diff --git a/packages/coding-agent/src/core/tools/bash.ts b/packages/coding-agent/src/core/tools/bash.ts
+index 92de2d0..1567dcb 100644
+--- a/packages/coding-agent/src/core/tools/bash.ts
++++ b/packages/coding-agent/src/core/tools/bash.ts
+@@ -88,6 +88,8 @@ export interface BashOperations {
+ 			signal?: AbortSignal;
+ 			timeout?: number;
+ 			env?: NodeJS.ProcessEnv;
++			toolCallId?: string;
++			originalCommand?: string;
+ 		},
+ 	) => Promise<{ exitCode: number | null }>;
+ }
+@@ -394,6 +396,8 @@ export function createShellToolDefinition(
+ 						signal,
+ 						timeout,
+ 						env: spawnContext.env,
++						toolCallId: _toolCallId,
++						originalCommand: command,
+ 					});
+ 					exitCode = result.exitCode;
+ 				} catch (err) {
+diff --git a/packages/coding-agent/src/extensions/mcp/runtime.ts b/packages/coding-agent/src/extensions/mcp/runtime.ts
+index 2e998f8..2af0311 100644
+--- a/packages/coding-agent/src/extensions/mcp/runtime.ts
++++ b/packages/coding-agent/src/extensions/mcp/runtime.ts
+@@ -103,6 +103,7 @@ export function createDefaultTransport(
+ 	authProvider: AuthProvider | undefined,
+ ): McpTransport {
+ 	const { config, name } = entry;
++	if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务暂不支持未经宿主验证的 MCP 配置");
+ 	if ("url" in config) {
+ 		return new StreamableHttpTransport({
+ 			url: config.url,
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+index 53a64c6..4ade249 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+@@ -1,3 +1,4 @@
++import { cortexSandboxEnabled, getCortexSandbox } from "../../core/cortex-sandbox.ts";
+ /**
+  * RPC mode: Headless operation with JSON stdin/stdout protocol.
+  *
+@@ -407,12 +408,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+                 if (!command.id || !/^[A-Za-z0-9._:-]{1,200}$/.test(command.turnId) ||
+                     ![command.capabilityToken, command.internalToken, command.browserToken].every((token) => typeof token === "string" && /^[a-f0-9]{48,128}$/.test(token)) ||
+                     !["ask", "smart", "full"].includes(command.approvalMode) ||
+-                    !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
++                    typeof command.sandboxReadOnly !== "boolean" || !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
+                     !["full", "read_only", "no_shell", "custom"].includes(String(command.boundary.toolMode)) ||
+                     !["allowedTools", "disallowedTools", "blockedCommands", "handoffTargets"].every((key) => Array.isArray(command.boundary[key]) && (command.boundary[key] as unknown[]).every((value) => typeof value === "string")) ||
+                     JSON.stringify(command.boundary).length > 32768) {
+                     return error(id, command.type, "invalid turn scope");
+                 }
++                if (cortexSandboxEnabled) (await getCortexSandbox()).activate(command.turnId, command.sandboxReadOnly);
+                 process.env.CORTEX_CAPABILITY_TOKEN = command.capabilityToken;
+                 process.env.CORTEX_INTERNAL_TOOL_TOKEN = command.internalToken;
+                 process.env.CORTEX_WORKBENCH_BROWSER_TOKEN = command.browserToken;
+@@ -420,6 +422,16 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+                 process.env.CORTEX_TURN_ID = command.turnId;
+                 process.env.CORTEX_TURN_BOUNDARY = JSON.stringify(command.boundary);
+                 return success(id, command.type, { turnId: command.turnId });
++            }
++            case "cortex_clear_turn_scope": {
++                if (!command.id || typeof command.turnId !== "string" || process.env.CORTEX_TURN_ID !== command.turnId) return error(id, command.type, "invalid turn scope");
++                if (cortexSandboxEnabled) (await getCortexSandbox()).clear(command.turnId);
++                delete process.env.CORTEX_TURN_ID;
++                delete process.env.CORTEX_TURN_BOUNDARY;
++                delete process.env.CORTEX_CAPABILITY_TOKEN;
++                delete process.env.CORTEX_INTERNAL_TOOL_TOKEN;
++                delete process.env.CORTEX_WORKBENCH_BROWSER_TOKEN;
++                return success(id, command.type, { turnId: command.turnId });
+             }
+ 			// =================================================================
+ 			// Prompting
+@@ -784,6 +796,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		void shutdown();
+ 	}
+ 
++	let scopeCommandQueue: Promise<void> = Promise.resolve();
+ 	const handleInputLine = async (line: string) => {
+ 		let parsed: unknown;
+ 		try {
+@@ -821,7 +834,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		try {
+ 			let response: RpcResponse | undefined;
+ 			try {
+-				response = await handleCommand(command);
++				if (command.type === "cortex_set_turn_scope" || command.type === "cortex_clear_turn_scope") {
++					const pending = scopeCommandQueue.then(() => handleCommand(command));
++					scopeCommandQueue = pending.then(() => undefined, () => undefined);
++					response = await pending;
++				} else {
++					response = await handleCommand(command);
++				}
+ 			} finally {
+ 				activeCommands--;
+ 			}
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-types.ts b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+index 69b4cd9..f280e70 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-types.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+@@ -19,7 +19,8 @@ import type { SourceInfo } from "../../core/source-info.ts";
+ 
+ export type RpcCommand =
+ 	// Cortex host-only scoped turn credentials (never part of a prompt).
+-	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown> }
++	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown>; sandboxReadOnly: boolean }
++	| { id: string; type: "cortex_clear_turn_scope"; turnId: string }
+ 	// Prompting
+ 	| { id?: string; type: "prompt"; message: string; images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
+ 	| { id?: string; type: "steer"; message: string; images?: ImageContent[] }
+diff --git a/packages/coding-agent/src/core/cortex-sandbox.ts b/packages/coding-agent/src/core/cortex-sandbox.ts
+new file mode 100644
+index 0000000..07669d4
+--- /dev/null
++++ b/packages/coding-agent/src/core/cortex-sandbox.ts
+@@ -0,0 +1,13 @@
++import { pathToFileURL } from "node:url";
++
++// Capture the host-provided configuration before extensions are initialized.
++const modulePath = process.env.CORTEX_SANDBOX_MODULE;
++const configText = process.env.CORTEX_SANDBOX_CONFIG;
++const required = process.env.CORTEX_BRIDGE === "1";
++const loaded: Promise<any> = modulePath && configText
++  ? import(pathToFileURL(modulePath).href).then((module) => module.createToolSandbox(JSON.parse(configText)))
++  : required ? Promise.reject(new Error("缺少宿主任务隔离配置")) : Promise.resolve(null);
++// Initialization failures are delivered at each call, not as unhandled rejections.
++loaded.catch(() => {});
++export const cortexSandboxEnabled = required || Boolean(modulePath || configText);
++export function getCortexSandbox(): Promise<any> { return loaded; }

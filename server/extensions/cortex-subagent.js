@@ -1438,7 +1438,7 @@ function postStatus(payload) {
   const base = process.env.CORTEX_BRIDGE_URL || 'http://127.0.0.1:8765';
   fetch(`${base}/api/subagents/status`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
     body: JSON.stringify({
       ...payload,
       sessionId: payload.sessionId || process.env.CORTEX_SESSION_ID || null,
@@ -1503,10 +1503,25 @@ function activeProfileSubagentToolArgs() {
   return [];
 }
 
-function runSubagentChild(options) {
+async function subagentLeaseRequest(body) {
+  const token = process.env.CORTEX_INTERNAL_TOOL_TOKEN;
+  if (!token) return null;
+  const base = process.env.CORTEX_BRIDGE_URL || 'http://127.0.0.1:8765';
+  const response = await fetch(`${base}/api/internal/subagent-lease`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': token },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Subagent tool authorization unavailable');
+  return response.json();
+}
+
+async function runSubagentChild(options) {
   const {
     taskId,
     attempt,
+    rootId,
     prompt,
     role,
     parentTools,
@@ -1518,13 +1533,30 @@ function runSubagentChild(options) {
     env: extraEnv,
   } = options;
 
+  let subagentLease = null;
+  try {
+    if (!signal?.aborted) {
+      subagentLease = await subagentLeaseRequest({ action: 'issue', taskId, attempt, cwd, rootId, readOnly: isReadOnlyRole(role) });
+      if (process.env.CORTEX_INTERNAL_TOOL_TOKEN && !subagentLease?.token) throw new Error('missing subagent lease');
+    }
+  } catch {
+    return emptyChildResult(attempt, 'Subagent tool authorization unavailable.');
+  }
+  const revokeSubagentLease = () => {
+    if (!subagentLease?.token) return;
+    const token = subagentLease.token;
+    subagentLease = null;
+    void subagentLeaseRequest({ action: 'revoke', token }).catch(() => {});
+  };
   return new Promise((resolve) => {
     if (signal?.aborted) {
+      revokeSubagentLease();
       resolve(emptyChildResult(attempt, 'Aborted', 'interrupted'));
       return;
     }
     const entry = process.env.CORTEX_ENGINE_ENTRY;
     if (!entry) {
+      revokeSubagentLease();
       resolve(emptyChildResult(attempt, 'Subagent engine entry is not configured.'));
       return;
     }
@@ -1546,7 +1578,20 @@ function runSubagentChild(options) {
       delete subagentEnv.CORTEX_CAPABILITY_URL;
       delete subagentEnv.CORTEX_WORKBENCH_BROWSER_TOKEN;
       delete subagentEnv.CORTEX_WORKBENCH_BROWSER_URL;
+      subagentEnv.CORTEX_UNATTENDED = '1';
       delete subagentEnv.CORTEX_WORKBENCH_UI_SECRET;
+      delete subagentEnv.CORTEX_INTERNAL_TOOL_TOKEN;
+      delete subagentEnv.CORTEX_SANDBOX_MODULE;
+      delete subagentEnv.CORTEX_SANDBOX_CONFIG;
+      delete subagentEnv.CORTEX_KANBAN_TASK;
+      delete subagentEnv.CORTEX_KANBAN_BOARD;
+      delete subagentEnv.CORTEX_KANBAN_RUN_ID;
+      delete subagentEnv.CORTEX_KANBAN_CLAIM_LOCK;
+      subagentEnv.CORTEX_WORKSPACE = cwd;
+      if (subagentEnv.CORTEX_SESSION_SOURCE === 'kanban') delete subagentEnv.CORTEX_SESSION_SOURCE;
+      if (subagentLease?.token) subagentEnv.CORTEX_INTERNAL_TOOL_TOKEN = subagentLease.token;
+      if (subagentLease?.sandboxEnv) Object.assign(subagentEnv, subagentLease.sandboxEnv);
+      else if (process.env.CORTEX_SANDBOX_MODULE) throw new Error('missing subagent sandbox scope');
       child = spawn(node, args, {
         cwd,
         env: subagentEnv,
@@ -1554,6 +1599,7 @@ function runSubagentChild(options) {
         detached: process.platform !== 'win32',
       });
     } catch (error) {
+      revokeSubagentLease();
       resolve(emptyChildResult(attempt, `Spawn error: ${error.message}`));
       return;
     }
@@ -1602,6 +1648,7 @@ function runSubagentChild(options) {
     function finish(kind, detail) {
       if (settled) return;
       settled = true;
+      revokeSubagentLease();
       if (timeoutTimer) clearTimeout(timeoutTimer);
       if (signal) signal.removeEventListener('abort', onAbort);
       if (liveHandles.get(taskId) === handle) liveHandles.delete(taskId);
@@ -1610,7 +1657,7 @@ function runSubagentChild(options) {
       }
       pendingSteers.clear();
       cleanupChild();
-      const errorText = String(detail || messageError || stderr || '').slice(0, 8000);
+      const errorText = String(detail || messageError || (kind === 'completed' ? '' : stderr) || '').slice(0, 8000);
       let status = kind;
       if (kind === 'completed' && errorText) status = 'failed';
       const result = {
@@ -2013,6 +2060,7 @@ async function runTask(meta) {
     } else {
       const first = await runSubagentChild({
         taskId: id,
+        rootId,
         attempt: 1,
         prompt: buildTaskPrompt(policy, task),
         role: policy.role,
@@ -2048,6 +2096,7 @@ async function runTask(meta) {
         correctionUsed = true;
         const correction = await runSubagentChild({
           taskId: id,
+          rootId,
           attempt: 2,
           prompt: `${rolePrompt(policy.role)}\n\n${correctionPrompt({
             task: task.task,

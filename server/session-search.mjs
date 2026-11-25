@@ -19,6 +19,7 @@
  * `{ success: false, error: { code, message } }`).
  */
 import fs from 'node:fs';
+import { readJsonState } from './json-state-io.mjs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { DatabaseSync } from 'node:sqlite';
@@ -569,19 +570,16 @@ function sessionMapPath(conversationsPath) {
 function loadSessionMap(conversationsPath) {
   const map = new Map();
   const mapPath = sessionMapPath(conversationsPath);
-  if (!mapPath || !fs.existsSync(mapPath)) return map;
-  try {
-    const data = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
-    if (!isPlainObject(data)) return map;
-    for (const [uiId, filePath] of Object.entries(data)) {
-      if (typeof filePath !== 'string' || !uiId.trim()) continue;
-      const baseDir = conversationsPath ? path.dirname(conversationsPath) : process.cwd();
-      const resolved = path.isAbsolute(filePath)
-        ? path.resolve(filePath)
-        : path.resolve(baseDir, filePath);
-      if (!map.has(resolved)) map.set(resolved, uiId.trim());
-    }
-  } catch {}
+  if (!mapPath) return map;
+  const data = readJsonState(mapPath, { validate: isPlainObject, initial: () => ({}) });
+  for (const [uiId, filePath] of Object.entries(data)) {
+    if (typeof filePath !== 'string' || !uiId.trim()) continue;
+    const baseDir = conversationsPath ? path.dirname(conversationsPath) : process.cwd();
+    const resolved = path.isAbsolute(filePath)
+      ? path.resolve(filePath)
+      : path.resolve(baseDir, filePath);
+    if (!map.has(resolved)) map.set(resolved, uiId.trim());
+  }
   return map;
 }
 
@@ -1139,6 +1137,9 @@ export function createSessionSearch(options = {}) {
     try {
       return fn();
     } catch (error) {
+      if (error.code?.startsWith('JSON_STATE_')) {
+        return errorResult(error.code, '会话映射读取失败，请检查恢复副本。');
+      }
       if (error instanceof SessionSearchError) {
         return errorResult(error.code, error.message, error.details);
       }

@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useState } from 'react';
 import { withProfileParam } from '../../lib/profiles';
 
@@ -64,10 +65,10 @@ export const SkillEvolutionPanel: React.FC<SkillEvolutionPanelProps> = ({
   const loadAll = useCallback(async () => {
     try {
       const [curatorRes, memRes] = await Promise.all([
-        fetch(`${coreHttpBase}${withProfileParam('/api/skills/curator', profileId)}`, {
+        coreFetch(`${coreHttpBase}${withProfileParam('/api/skills/curator', profileId)}`, {
           cache: 'no-store',
         }),
-        fetch(`${coreHttpBase}${withProfileParam('/api/memory/evolution', profileId)}`, {
+        coreFetch(`${coreHttpBase}${withProfileParam('/api/memory/evolution', profileId)}`, {
           cache: 'no-store',
         }),
       ]);
@@ -94,7 +95,7 @@ export const SkillEvolutionPanel: React.FC<SkillEvolutionPanelProps> = ({
     setBusyKey(`draft:${draftId}`);
     setNotice(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase}${withProfileParam(`/api/skills/drafts/${encodeURIComponent(draftId)}/${action}`, profileId)}`,
         {
           method: 'POST',
@@ -118,7 +119,7 @@ export const SkillEvolutionPanel: React.FC<SkillEvolutionPanelProps> = ({
     setBusyKey(`archive:${archiveId}`);
     setNotice(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase}${withProfileParam('/api/skills/archives/restore', profileId)}`,
         {
           method: 'POST',
@@ -142,7 +143,7 @@ export const SkillEvolutionPanel: React.FC<SkillEvolutionPanelProps> = ({
     setBusyKey('autodream');
     setNotice(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase}${withProfileParam('/api/memory/autodream', profileId)}`,
         {
           method: 'POST',
@@ -170,7 +171,7 @@ export const SkillEvolutionPanel: React.FC<SkillEvolutionPanelProps> = ({
     setBusyKey(`backup:${backupId}`);
     setNotice(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase}${withProfileParam('/api/memory/backups/restore', profileId)}`,
         {
           method: 'POST',

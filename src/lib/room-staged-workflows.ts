@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 /**
  * Client helpers for Bots-group staged collaboration.
  *
@@ -318,7 +319,7 @@ async function requestRoomWorkflows(
   room: string,
   init: RequestInit = {},
 ): Promise<unknown> {
-  const response = await fetch(roomWorkflowsUrl(profile, room), {
+  const response = await coreFetch(roomWorkflowsUrl(profile, room), {
     cache: 'no-store',
     ...init,
     headers: {

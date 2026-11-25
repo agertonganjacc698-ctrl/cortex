@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreHeaders } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,6 +29,7 @@ test('scoped manual review persists approval or rejection in an isolated Core', 
     cwd: process.cwd(), env: { ...process.env, HOME: dir, CORTEX_PORT: String(port), CORTEX_WORKSPACE: workspace, CORTEX_DASHBOARD: '0', CORTEX_ALLOW_MULTI: '1' }, stdio: 'ignore',
   });
   const base = `http://127.0.0.1:${port}`;
+  registerTestCore(base, dir);
   try {
     let ready = false;
     for (let i = 0; i < 100 && !ready; i++) {
@@ -60,7 +62,7 @@ test('scoped manual review persists approval or rejection in an isolated Core', 
     const partial = await read('partial');
     const partialPayload = JSON.stringify({ ...binding(partial), criterionIds: ['second'] });
     const partialPending = http.request(`${base}/api/runs/partial/review?profile=default`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(partialPayload) },
+      method: 'POST', headers: testCoreHeaders(base, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(partialPayload) }),
     });
     const partialResult = new Promise((resolve, reject) => {
       partialPending.on('response', (response) => { response.resume(); response.on('end', () => resolve(response.statusCode)); });
@@ -92,7 +94,7 @@ test('scoped manual review persists approval or rejection in an isolated Core', 
     const before = await read('race');
     const payload = JSON.stringify(binding(before));
     const pending = http.request(`${base}/api/runs/race/review?profile=default`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+      method: 'POST', headers: testCoreHeaders(base, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
     });
     const result = new Promise((resolve, reject) => {
       pending.on('response', (response) => { response.resume(); response.on('end', () => resolve(response.statusCode)); });

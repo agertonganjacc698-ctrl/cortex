@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 const DEFAULT_PROFILE_ID = 'default';
 
 export type UnifiedTaskSource =
@@ -286,7 +287,7 @@ export async function fetchUnifiedTasks(
 ): Promise<UnifiedTasksResponse> {
   const scope = (profileId || DEFAULT_PROFILE_ID).trim() || DEFAULT_PROFILE_ID;
   const url = buildUnifiedTasksUrl(scope, options);
-  const fetcher = options.fetchImpl || fetch;
+  const fetcher = options.fetchImpl || coreFetch;
 
   let response: Response;
   try {

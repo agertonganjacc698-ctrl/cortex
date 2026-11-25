@@ -28,7 +28,9 @@ registerHooks({
   },
   load(url, context, nextLoad) {
     if (/\.(ts|tsx)$/.test(new URL(url).pathname)) {
-      const source = fs.readFileSync(new URL(url), 'utf8');
+      let source = fs.readFileSync(new URL(url), 'utf8');
+      // Vite supplies this compile-time value; the fixture represents dev mode.
+      if (url.endsWith('/src/lib/coreAuth.ts')) source = source.replaceAll('import.meta.env.DEV', 'true');
       const { outputText } = ts.transpileModule(source, {
         fileName: new URL(url).pathname,
         compilerOptions: {
@@ -58,6 +60,9 @@ registerHooks({
       clear: () => { values.clear(); },
     },
   });
+  globalThis.window = Object.assign(new EventTarget(), { location: { href: 'http://localhost:1420/', origin: 'http://localhost:1420' }, prompt: () => 'a'.repeat(64), localStorage: globalThis.localStorage, sessionStorage: globalThis.localStorage });
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
 }
 
 /** Minimal browser WebSocket double: synchronous open/message/close injection. */
@@ -67,6 +72,7 @@ class FakeWebSocket {
   static CLOSING = 2;
   static CLOSED = 3;
   static instances = [];
+  static autoAuthenticate = true;
 
   constructor(url) {
     this.url = String(url);
@@ -84,7 +90,9 @@ class FakeWebSocket {
 
   send(payload) {
     if (this.sendError) throw this.sendError;
-    this.sent.push(JSON.parse(String(payload)));
+    const frame = JSON.parse(String(payload));
+    this.sent.push(frame);
+    if (frame.type === 'auth' && FakeWebSocket.autoAuthenticate) queueMicrotask(() => { if (this.readyState === FakeWebSocket.OPEN) this.receive({ type: 'auth_ok' }); });
   }
 
   close() {
@@ -164,8 +172,10 @@ function begin(botId, text, workspacePath = null, projectTask = false) {
   return lastSocket();
 }
 
-function sessionInit(socket, botId) {
+async function sessionInit(socket, botId) {
   socket.open();
+  await flush();
+  assert.equal(socket.sent.filter(frame => frame.type === 'auth').length, 1);
   socket.receive({
     type: 'session_init',
     botChat: { botId, sessionId: `bot-${botId}`, title: 'Bot Chat' },
@@ -185,6 +195,7 @@ function turnStarted(socket, runId, content) {
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
+  FakeWebSocket.autoAuthenticate = true;
   storedMessages.clear();
   failingLoads.clear();
   fetchCalls = [];
@@ -199,12 +210,28 @@ afterEach(() => {
   FakeWebSocket.instances = [];
 });
 
+test('Bot does not send its prompt before auth_ok', async () => {
+  FakeWebSocket.autoAuthenticate = false;
+  const botId = await idleBot('auth');
+  const socket = begin(botId, 'hello');
+  socket.open();
+  await flush();
+  assert.equal(socket.sent.filter(frame => frame.type === 'auth').length, 1);
+  socket.receive({ type: 'session_init', botChat: { botId, sessionId: `bot-${botId}` } });
+  assert.equal(prompts(socket).length, 0);
+  socket.receive({ type: 'auth_ok' });
+  socket.receive({ type: 'session_init', botChat: { botId, sessionId: `bot-${botId}` } });
+  assert.equal(prompts(socket).length, 1);
+});
+
 test('prompt send failure clears queued controls, keeps the draft and shows an error', async () => {
   const botId = await idleBot('startup');
   const socket = begin(botId, 'hello');
   assert.equal(controller.get(botId).status, 'queued');
 
   socket.open();
+  await flush();
+  assert.equal(socket.sent.filter(frame => frame.type === 'auth').length, 1);
   socket.sendError = new Error('socket is not open');
   assert.doesNotThrow(() => socket.receive({
     type: 'session_init',
@@ -222,7 +249,7 @@ test('prompt send failure clears queued controls, keeps the draft and shows an e
 test('stop send failure resets running controls, preserves output and shows an error', async () => {
   const botId = await idleBot('stop');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'hello');
   assert.equal(controller.get(botId).status, 'running');
@@ -240,7 +267,7 @@ test('stop send failure resets running controls, preserves output and shows an e
 test('approval response send failure resolves the prompt and shows an error', async () => {
   const botId = await idleBot('approval');
   const socket = begin(botId, 'need approval');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'need approval');
   socket.receive({
@@ -266,7 +293,7 @@ test('approval response send failure resolves the prompt and shows an error', as
 test('approval response on a closed socket is reported instead of silently swallowed', async () => {
   const botId = await idleBot('approval-closed');
   const socket = begin(botId, 'need approval');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'need approval');
   socket.receive({
@@ -306,7 +333,7 @@ test('an asynchronous transport error while queued releases controls and keeps t
 test('a socket close after abort keeps cancelling controls from sticking', async () => {
   const botId = await idleBot('abort-close');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'hello');
   socket.receive({ type: 'text_delta', runId, text: 'partial answer' });
@@ -329,7 +356,7 @@ test('a socket close after abort keeps cancelling controls from sticking', async
 test('a socket close after an approval answer preserves the accepted turn', async () => {
   const botId = await idleBot('approval-close');
   const socket = begin(botId, 'need approval');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'need approval');
   socket.receive({
@@ -361,7 +388,7 @@ test('queued, running and cancelling states keep partial output and a single pro
   const socket = begin(botId, 'hello');
   assert.equal(controller.get(botId).status, 'queued');
 
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   assert.equal(controller.get(botId).status, 'queued');
   assert.equal(prompts(socket).length, 1);
   const runId = runIdOf(socket);
@@ -401,7 +428,7 @@ test('queued, running and cancelling states keep partial output and a single pro
 test('a late turn acknowledgement after Stop stays cancelling and keeps the accepted turn', async () => {
   const botId = await idleBot('late-start');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   assert.equal(controller.get(botId).status, 'queued');
   assert.equal(prompts(socket).length, 1);
   const runId = runIdOf(socket);
@@ -450,7 +477,7 @@ test('a late turn acknowledgement after Stop stays cancelling and keeps the acce
 test('disconnect keeps accepted and partial messages and reload neither replays nor duplicates', async () => {
   const botId = await idleBot('disconnect');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'hello');
   socket.receive({ type: 'text_delta', runId, text: 'partial answer' });
@@ -486,7 +513,7 @@ test('disconnect keeps accepted and partial messages and reload neither replays 
 test('disconnect before acceptance keeps the draft and reload does not auto-replay it', async () => {
   const botId = await idleBot('unaccepted');
   const socket = begin(botId, 'maybe delivered');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   assert.equal(prompts(socket).length, 1);
 
@@ -514,7 +541,7 @@ test('disconnect before acceptance keeps the draft and reload does not auto-repl
 test('provider transport errors use the shared formatter and retain partial output', async () => {
   const botId = await idleBot('provider');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'hello');
   socket.receive({ type: 'text_delta', runId, text: 'partial answer' });
@@ -541,7 +568,7 @@ test('per-Bot state is isolated and duplicate sends create no second socket', as
   const firstSocket = begin(first, 'alpha');
   void controller.send(first, null, false);
   assert.equal(FakeWebSocket.instances.length, 1, 'a duplicate send must be ignored');
-  sessionInit(firstSocket, first);
+  await sessionInit(firstSocket, first);
   const firstRun = runIdOf(firstSocket);
   assert.equal(prompts(firstSocket).length, 1);
 
@@ -556,7 +583,7 @@ test('per-Bot state is isolated and duplicate sends create no second socket', as
   assert.equal(controller.get(second).status, 'queued');
   assert.equal(controller.get(second).messages.length, 0, 'output must not leak across Bots');
 
-  sessionInit(secondSocket, second);
+  await sessionInit(secondSocket, second);
   const secondRun = runIdOf(secondSocket);
   turnStarted(secondSocket, secondRun, 'beta');
   assert.equal(controller.get(second).status, 'running');
@@ -582,7 +609,7 @@ test('the approved project binding and Bot-only routes are preserved', async () 
   const botId = await idleBot('project');
   const project = '/tmp/synthetic project with spaces';
   const socket = begin(botId, 'PROJECT_CWD', project, true);
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
 
   const prompt = prompts(socket)[0];
   assert.equal(prompt.profile, botId);
@@ -599,7 +626,7 @@ test('the approved project binding and Bot-only routes are preserved', async () 
 test('a reload failure is visible and does not discard the current messages', async () => {
   const botId = await idleBot('reload-error');
   const socket = begin(botId, 'hello');
-  sessionInit(socket, botId);
+  await sessionInit(socket, botId);
   const runId = runIdOf(socket);
   turnStarted(socket, runId, 'hello');
   socket.receive({ type: 'text_delta', runId, text: 'partial answer' });

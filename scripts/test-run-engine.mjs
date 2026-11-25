@@ -28,6 +28,13 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+// Synthetic host scope used only by command-verification fixtures.
+function commandFixture(workspace) {
+  return { commandSandboxScope: { workspace, scratch: tempDir('cortex-command-scratch-'), hostHome: os.homedir(),
+    profileId: 'default', sessionId: 'session-test', turnId: 'verification-test', readOnly: false, noShell: false },
+    authorizeCommand: () => ({ allowed: true }) };
+}
+
 function makeTask(overrides = {}) {
   return {
     id: 'task-1',
@@ -266,12 +273,13 @@ test('verifyRun uses deterministic checks and requires manual review when needed
     },
     workspace
   );
-  const verification = await verifyRun(run, { workspacePath: workspace });
-  assert.equal(verification.status, 'manual');
-  assert.equal(verification.passed, 5);
+  const verification = await verifyRun(run, { workspacePath: workspace, ...commandFixture(workspace) });
+  assert.equal(verification.status, process.platform === 'darwin' ? 'manual' : 'blocked');
+  assert.equal(verification.passed, process.platform === 'darwin' ? 5 : 4);
   assert.equal(verification.manual, 1);
   assert.equal(verification.failed, 0);
-  assert.equal(verification.blocked, 0);
+  assert.equal(verification.blocked, process.platform === 'darwin' ? 0 : 1);
+  if (process.platform !== 'darwin') assert.equal(verification.checks.find(check => check.type === 'command').code, 'SANDBOX_UNAVAILABLE');
 
   const failing = await verifyRun(
     withRunAuthorization(
@@ -410,7 +418,8 @@ test('recoverInterruptedRuns pauses the run and flags in-flight steps', () => {
   recoverInterruptedRuns(store);
   const recovered = store.getRun(run.id);
   assert.equal(recovered.status, 'paused');
-  assert.equal(recovered.plan.tasks[0].status, 'pending');
+  assert.equal(recovered.plan.tasks[0].status, 'failed');
+  assert.equal(recovered.plan.tasks[0].action.effect, 'unknown');
   assert.equal(recovered.plan.tasks[0].needsRecheck, true);
   assert.equal(recovered.recovery.from, 'running');
   assert.ok(recovered.reflections.some((item) => item.trigger === 'interrupted'));
@@ -482,7 +491,7 @@ test('executor retries a failing step then blocks at the limit', async () => {
   let calls = 0;
   const executor = makeExecutor(store, workspace, async () => {
     calls += 1;
-    return { error: '模拟失败：timeout' };
+    return { error: '模拟失败：timeout', effectEvidence: { kind: 'read_only' } };
   });
   await executor.execute(run.id);
   const done = store.getRun(run.id);
@@ -528,7 +537,7 @@ test('executor refuses to run an unapproved plan version', async () => {
   assert.equal(store.getRun(run.id).status, 'pending_approval');
 });
 
-test('pause leaves the in-flight step pending and flagged for recheck', async () => {
+test('pause leaves the in-flight step unknown and flagged for recheck', async () => {
   const dir = tempDir('cortex-exec-pause-');
   const workspace = tempDir('cortex-workspace-');
   const store = createRunStore(dir);
@@ -558,8 +567,9 @@ test('pause leaves the in-flight step pending and flagged for recheck', async ()
   await execution;
   const paused = store.getRun(run.id);
   assert.equal(paused.status, 'paused');
-  assert.equal(paused.plan.tasks[0].status, 'pending');
-  assert.equal(paused.plan.tasks[0].attempts, 0);
+  assert.equal(paused.plan.tasks[0].status, 'failed');
+  assert.equal(paused.plan.tasks[0].action.effect, 'unknown');
+  assert.equal(paused.plan.tasks[0].attempts, 1);
   assert.equal(paused.plan.tasks[0].needsRecheck, true);
 });
 
@@ -625,8 +635,9 @@ test('planning pause reuses the checkpoint mechanism and records a planning stop
   assert.equal(paused.status, 'paused');
   assert.equal(paused.stopReason.code, 'paused_for_planning');
   assert.match(paused.stopReason.message, /计划模式/);
-  assert.equal(paused.plan.tasks[0].status, 'pending');
-  assert.equal(paused.plan.tasks[0].attempts, 0);
+  assert.equal(paused.plan.tasks[0].status, 'failed');
+  assert.equal(paused.plan.tasks[0].action.effect, 'unknown');
+  assert.equal(paused.plan.tasks[0].attempts, 1);
   assert.equal(paused.plan.tasks[0].needsRecheck, true);
 });
 
@@ -661,7 +672,8 @@ test('a stale task result cannot complete a planning-paused run', async () => {
   await execution;
   const latest = store.getRun(run.id);
   assert.equal(latest.status, 'paused');
-  assert.equal(latest.plan.tasks[0].status, 'pending');
+  assert.equal(latest.plan.tasks[0].status, 'failed');
+  assert.equal(latest.plan.tasks[0].action.effect, 'unknown');
   assert.equal(latest.plan.tasks[0].needsRecheck, true);
   assert.equal(latest.plan.tasks[0].output, undefined);
   assert.equal(latest.stopReason.code, 'paused_for_planning');
@@ -802,8 +814,9 @@ test('recovery fixes a paused run with a stale running task', () => {
   recoverInterruptedRuns(store);
   const recovered = store.getRun(run.id);
   assert.equal(recovered.status, 'paused');
-  assert.equal(recovered.plan.tasks[0].status, 'pending');
-  assert.equal(recovered.plan.tasks[0].attempts, 1);
+  assert.equal(recovered.plan.tasks[0].status, 'failed');
+  assert.equal(recovered.plan.tasks[0].action.effect, 'unknown');
+  assert.equal(recovered.plan.tasks[0].attempts, 2);
   assert.equal(recovered.plan.tasks[0].needsRecheck, true);
 });
 
@@ -1166,13 +1179,19 @@ test('verifyRun retries failed commands but never a passing one', async () => {
       },
       workspace
     ),
-    { workspacePath: workspace }
+    { workspacePath: workspace, ...commandFixture(workspace) }
   );
-  assert.equal(retrying.status, 'passed');
-  assert.equal(retrying.checks[0].attempts, 2);
-  assert.equal(retrying.checks[0].exitCode, 0);
+  if (process.platform !== 'darwin') {
+    assert.equal(retrying.checks[0].code, 'SANDBOX_UNAVAILABLE');
+    assert.equal(fs.existsSync(path.join(workspace, 'out', 'marker')), false);
+    return;
+  }
+  // The marker command writes, so a failed first attempt cannot be replayed.
+  assert.equal(retrying.status, 'failed');
+  assert.equal(retrying.checks[0].attempts, 1);
+  assert.equal(retrying.checks[0].exitCode, 1);
   assert.ok(Number.isFinite(retrying.checks[0].durationMs));
-  assert.match(retrying.checks[0].evidence, /attempts=2/);
+  assert.match(retrying.checks[0].evidence, /attempts=1/);
 
   const exhausted = await verifyRun(
     withRunAuthorization(
@@ -1194,7 +1213,7 @@ test('verifyRun retries failed commands but never a passing one', async () => {
       },
       workspace
     ),
-    { workspacePath: workspace }
+    { workspacePath: workspace, ...commandFixture(workspace), isReadOnlyCommand: (command) => command === 'exit 7' }
   );
   assert.equal(exhausted.status, 'failed');
   assert.equal(exhausted.checks[0].attempts, 2);
@@ -1219,7 +1238,7 @@ test('verifyRun retries failed commands but never a passing one', async () => {
       },
       workspace
     ),
-    { workspacePath: workspace }
+    { workspacePath: workspace, ...commandFixture(workspace) }
   );
   assert.equal(passing.status, 'passed');
   assert.equal(passing.checks[0].attempts, 1);
@@ -1244,7 +1263,7 @@ test('verifyRun retries failed commands but never a passing one', async () => {
       },
       workspace
     ),
-    { workspacePath: workspace }
+    { workspacePath: workspace, ...commandFixture(workspace) }
   );
   assert.equal(expectedNonZero.status, 'passed');
   assert.equal(expectedNonZero.checks[0].attempts, 1);
@@ -1271,8 +1290,12 @@ test('verifyRun retries timed-out commands and reports timeout evidence', async 
       },
       workspace
     ),
-    { workspacePath: workspace }
+    { workspacePath: workspace, ...commandFixture(workspace), isReadOnlyCommand: (command) => command === 'sleep 5' }
   );
+  if (process.platform !== 'darwin') {
+    assert.equal(verification.checks[0].code, 'SANDBOX_UNAVAILABLE');
+    return;
+  }
   assert.equal(verification.status, 'failed');
   const check = verification.checks[0];
   assert.equal(check.timedOut, true);
@@ -1308,14 +1331,18 @@ test('verifyRun aborts a command without retrying', async () => {
         workspace
       ),
       {
-        workspacePath: workspace,
+        workspacePath: workspace, ...commandFixture(workspace),
         shouldStop: () => stop,
       }
     );
+    if (process.platform !== 'darwin') {
+      assert.equal(verification.checks[0].code, 'SANDBOX_UNAVAILABLE');
+    } else {
     assert.equal(verification.status, 'failed');
     assert.equal(verification.checks[0].aborted, true);
     assert.equal(verification.checks[0].attempts, 1);
     assert.ok(Date.now() - startedAt < 4000);
+    }
   } finally {
     clearTimeout(timer);
   }

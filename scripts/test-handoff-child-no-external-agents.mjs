@@ -22,7 +22,9 @@
  * 8. Refusals settle explicitly as `failed`, never fake-succeed, and never loop infinitely.
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -313,12 +315,12 @@ test('E2E isolated Core: A->default handoff succeeds for normal tools, blocks Sh
   const defaultWs = path.join(tmpHome, 'default-ws');
   const binDir = path.join(tmpHome, 'fake-bin');
   const cliLog = path.join(tmpHome, 'fake-cli-runs.log');
-  const acpSpawnLog = path.join(tmpHome, 'mock-acp-spawns.log');
+  const acpSpawnLog = path.join(defaultWs, 'mock-acp-spawns.log');
   const traceLog = path.join(tmpHome, 'trace.jsonl');
   fs.mkdirSync(defaultWs, { recursive: true });
   fs.mkdirSync(path.join(defaultWs, '.pi'), { recursive: true });
   createFakeCliBinaries(binDir, cliLog);
-  const mockAcpPath = createMockAcpAdapter(tmpHome, acpSpawnLog);
+  const mockAcpPath = createMockAcpAdapter(defaultWs, acpSpawnLog);
 
   const agentDir = path.join(tmpHome, '.cortex', 'agent');
   fs.mkdirSync(agentDir, { recursive: true });
@@ -362,7 +364,8 @@ const TRACE = ${JSON.stringify(traceLog)};
 const BIN_DIR = ${JSON.stringify(binDir)};
 const profileId = process.env.CORTEX_PROFILE || 'default';
 const isHandoffChild = process.env.CORTEX_HANDOFF_CHILD === '1';
-const capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+let capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+${FAKE_TURN_SCOPE_HANDLER}
 const capUrl = process.env.CORTEX_CAPABILITY_URL || '';
 const cwd = process.cwd();
 
@@ -410,6 +413,7 @@ async function callCap(tool, params = {}) {
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('line', async (line) => {
   let msg; try { msg = JSON.parse(line); } catch { return; }
+  if (acceptTurnScope(msg, emit)) { capToken = process.env.CORTEX_CAPABILITY_TOKEN || ''; return; }
   if (msg.type !== 'prompt') return;
   const prompt = String(msg.message || '');
   const fence = String.fromCharCode(96, 96, 96);
@@ -505,6 +509,7 @@ rl.on('line', async (line) => {
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
   const core = spawn(process.execPath, [CORE_PATH], {
     cwd: defaultWs,
     env: {
@@ -534,7 +539,7 @@ rl.on('line', async (line) => {
           method: 'POST',
           body: {
             action: 'save',
-            connection: { id: 'mock-acp', name: 'Mock ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [tmpHome] },
+            connection: { id: 'mock-acp', name: 'Mock ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [defaultWs] },
           },
         })
       ).ok,
@@ -565,7 +570,7 @@ rl.on('line', async (line) => {
     );
 
     // 3. Open WS client
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const events = [];
     ws.on('message', (raw) => { try { events.push(JSON.parse(raw.toString())); } catch {} });
     await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
@@ -630,8 +635,13 @@ rl.on('line', async (line) => {
 
     // Case 6: Ordinary default Main Agent directly calling authorized external Agent STILL succeeds!
     const mainOut = await runTurn('default', 'sess-default-r2', defaultWs, '[MAIN_AGENT_DIRECT_EXT]');
-    assert.match(mainOut, /MAIN_EXT:200:MOCK_ACP_MAIN_OK/, `Main Agent direct external call must succeed, got: ${mainOut}`);
-    assert.equal(countLines(acpSpawnLog), 1, 'Main Agent spawned Mock ACP once');
+    if (process.platform === 'darwin') {
+      assert.match(mainOut, /MAIN_EXT:200:MOCK_ACP_MAIN_OK/, `Main Agent direct external call must succeed, got: ${mainOut}`);
+      assert.equal(countLines(acpSpawnLog), 1, 'Main Agent spawned Mock ACP once');
+    } else {
+      assert.match(mainOut, /MAIN_EXT:409:受限工具隔离当前仅支持已验证的 macOS 环境/, 'unsupported platform must fail closed explicitly');
+      assert.equal(countLines(acpSpawnLog), 0, 'unsupported platform must not spawn ACP');
+    }
     assert.equal(countLines(cliLog), 0, 'fake CLI binaries still 0');
   } finally {
     try { ws?.close(); } catch {}

@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 
-const BRIDGE = 'http://127.0.0.1:8765';
+const BRIDGE = process.env.CORTEX_BRIDGE_URL || 'http://127.0.0.1:8765';
 
 export default function (bridge) {
   if (process.env.CORTEX_SUBAGENT === '1') return;
@@ -16,7 +16,8 @@ export default function (bridge) {
     }),
     async execute(toolCallId, params) {
       const response = await fetch(
-        `${BRIDGE}/api/skills/market/search?q=${encodeURIComponent(params.query)}`
+        `${BRIDGE}/api/skills/market/search?q=${encodeURIComponent(params.query)}`,
+        { headers: { 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' } }
       );
       const data = await response.json();
       const results = (data.skills || []).slice(0, params.limit || 8);
@@ -59,7 +60,7 @@ export default function (bridge) {
       const profile = process.env.CORTEX_PROFILE || 'default';
       const response = await fetch(`${BRIDGE}/api/skills/market/install`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
         body: JSON.stringify({
           source: params.source,
           skillId: params.skillId,

@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useState } from 'react';
 import { WORKBENCH_BASE, workbenchError, workbenchJson } from '../../lib/workbench';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
@@ -28,7 +29,7 @@ export function BotProjectPicker({ label, value, onChange, unboundLabel, disable
     setPicking(true);
     setError('');
     try {
-      const response = await fetch(WORKBENCH_BASE + '/api/pick-folder', { method: 'POST' });
+      const response = await coreFetch(WORKBENCH_BASE + '/api/pick-folder', { method: 'POST' });
       const result = await workbenchJson<{ path?: string }>(response, '无法打开项目文件夹选择器。');
       if (result.path) onChange(result.path);
     } catch (reason) {

@@ -24,6 +24,7 @@
  *    (`mode: 'plan'` & `planning-mode`) never triggers business execution.
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -275,7 +276,7 @@ rl.on('line', async (line) => {
             { title: '步骤2：输出文档 [STEP_2]', description: '写出最终文档 in-duty.md', priority: 'medium', dependsOn: [0], maxRetries: 0, expectedArtifact: 'in-duty.md' },
           ]
         : [
-            { title: '步骤1：执行目标', description: userGoal, priority: 'high', dependsOn: [], maxRetries: 0, expectedArtifact: 'result' },
+            { title: '步骤1：执行目标', description: userGoal, priority: 'high', dependsOn: [], maxRetries: userGoal.includes('[WRITE_THEN_FAIL]') ? 2 : 0, expectedArtifact: 'result' },
           ];
     const planJson = {
       summary: '自动化测试计划',
@@ -323,11 +324,18 @@ rl.on('line', async (line) => {
     guardAlreadySatisfied: prompt.includes('已由权威交接完成'),
   });
 
+  // A side effect followed by lost receipt from the fake engine.
+  if (prompt.includes('[WRITE_THEN_FAIL]')) {
+    fs.appendFileSync(path.join(cwd, 'f06-write.log'), 'write\\n');
+    process.exit(7);
+  }
+
   // Scenario: pause/resume deduplication test
   if (prompt.includes('[STEP_SLOW_SYNTH]')) {
-    const markerFile = path.join(cwd, '.pause-once-marker');
-    if (!fs.existsSync(markerFile)) {
-      fs.writeFileSync(markerFile, 'paused-once', 'utf8');
+    const priorStart = fs.existsSync(TRACE_LOG) && fs.readFileSync(TRACE_LOG, 'utf8').split('\\n').filter(Boolean)
+      .some((line) => { try { const item = JSON.parse(line); return item.runId === runId && item.kind === 'slow_step_wait'; } catch { return false; } });
+    if (!priorStart) {
+      record({ kind: 'slow_step_wait' });
       // Wait long enough for test harness to call POST /api/runs/:id/pause
       await new Promise((r) => setTimeout(r, 8000));
       reply('slow step finished without pause');
@@ -386,7 +394,7 @@ rl.on('line', async (line) => {
       } else if (firstDeliv?.apiUrl && capUrl) {
         try {
           const origin = new URL(capUrl).origin;
-          const delivRes = await fetch(origin + firstDeliv.apiUrl);
+          const delivRes = await fetch(origin + firstDeliv.apiUrl, { headers: { 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' } });
           if (delivRes.ok) betaContent = (await delivRes.text()).trim();
         } catch {}
       }
@@ -502,6 +510,7 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
   const fakeEnginePath = createFakeEngineScript(tmpHome, traceLogPath);
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
 
   // Seed default workspace & minimal auth/models so Core boots cleanly
   const defaultWorkspace = path.join(tmpHome, 'default-workspace');
@@ -603,7 +612,7 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
     // Case 4 (pre-setup): Switch active UI WS Profile to `gamma`!
     // Must NEVER change any Goal Run's execution Profile.
     // -----------------------------------------------------------------------
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     await new Promise((resolve, reject) => {
       ws.once('open', resolve);
       ws.once('error', reject);
@@ -841,7 +850,6 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
     // double-dispatch B when B already settled for this Run!
     // -----------------------------------------------------------------------
     try { fs.unlinkSync(path.join(alphaWs, 'final-report.md')); } catch {}
-    try { fs.unlinkSync(path.join(alphaWs, '.pause-once-marker')); } catch {}
     const traceStart5A = readTraceEntries(traceLogPath).length;
     const create5A = await apiJson(baseUrl, '/api/runs?profile=alpha', {
       method: 'POST',
@@ -861,17 +869,33 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
       method: 'POST',
       body: { planVersion: planned5A.plan.version, permissionMode: 'full' },
     });
-    // Wait until Step 2 starts (creates .pause-once-marker), then pause!
+    // The trace is a test control channel, outside the business workspace.
     const markerDeadline = Date.now() + 12000;
-    while (!fs.existsSync(path.join(alphaWs, '.pause-once-marker')) && Date.now() < markerDeadline) {
+    while (!readTraceEntries(traceLogPath).some((entry) => entry.runId === run5AId && entry.kind === 'slow_step_wait') && Date.now() < markerDeadline) {
       await new Promise((r) => setTimeout(r, 80));
     }
-    assert.ok(fs.existsSync(path.join(alphaWs, '.pause-once-marker')), 'Step 2 entered slow pause window');
+    assert.ok(readTraceEntries(traceLogPath).some((entry) => entry.runId === run5AId && entry.kind === 'slow_step_wait'), 'Step 2 entered slow pause window');
     const pause5A = await apiJson(baseUrl, `/api/runs/${run5AId}/pause?profile=alpha`, { method: 'POST', body: {} });
     assert.equal(pause5A.ok, true, pause5A.text);
     await waitForRunStatus(baseUrl, run5AId, 'alpha', 'paused');
-
-    // Resume!
+    const blockedResume5A = await apiJson(baseUrl, `/api/runs/${run5AId}/resume?profile=alpha`, { method: 'POST', body: {} });
+    assert.equal(blockedResume5A.status, 409, blockedResume5A.text);
+    const paused5A = (await apiJson(baseUrl, `/api/runs/${run5AId}?profile=alpha`)).json.run;
+    const uncertainTask5A = paused5A.plan.tasks.find((task) => task.action?.effect === 'unknown');
+    assert.ok(uncertainTask5A);
+    assert.match(fs.readFileSync(path.join(alphaWs, 'final-report.md'), 'utf8'), /^ALPHA_FINAL_REPORT/, 'operator verified the file still has step 1 content');
+    assert.doesNotMatch(fs.readFileSync(path.join(alphaWs, 'final-report.md'), 'utf8'), /FINAL_SUMMARY_AFTER_RESUME/, 'step 2 did not write its intended result');
+    const reviewBody5A = { sessionId: paused5A.sessionId || '', taskId: uncertainTask5A.id,
+      actionId: uncertainTask5A.action.id, attempt: uncertainTask5A.action.attempt,
+      planVersion: paused5A.plan.version, goalVersion: paused5A.goal.version || 1, resolution: 'not_applied' };
+    assert.equal((await apiJson(baseUrl, `/api/runs/${run5AId}/effects/review?profile=gamma`, { method: 'POST', body: reviewBody5A })).status, 404);
+    assert.equal((await apiJson(baseUrl, `/api/runs/${run5AId}/effects/review?profile=alpha`, { method: 'POST', body: { ...reviewBody5A, sessionId: 'wrong' } })).status, 409);
+    const review5A = await apiJson(baseUrl, `/api/runs/${run5AId}/effects/review?profile=alpha`, {
+      method: 'POST', body: { sessionId: paused5A.sessionId || '', taskId: uncertainTask5A.id,
+        actionId: uncertainTask5A.action.id, attempt: uncertainTask5A.action.attempt,
+        planVersion: paused5A.plan.version, goalVersion: paused5A.goal.version || 1, resolution: 'not_applied' },
+    });
+    assert.equal(review5A.ok, true, review5A.text);
     const resume5A = await apiJson(baseUrl, `/api/runs/${run5AId}/resume?profile=alpha`, { method: 'POST', body: {} });
     assert.equal(resume5A.ok, true, resume5A.text);
     const done5A = await waitForRunStatus(baseUrl, run5AId, 'alpha', ['completed', 'blocked', 'failed']);
@@ -882,6 +906,24 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
     assert.equal(workerB5A.length, 1, 'beta MUST NOT be double-dispatched across pause/resume');
     const dedupedCall = trace5A.find((e) => e.kind === 'goal_delegate_call_on_resume');
     assert.equal(dedupedCall?.deduplicated, true, 'redundant delegate_profile call on resume deduplicated against mailbox');
+
+    // Core HTTP: a real fixture process writes once and exits without a receipt.
+    const failedCreate = await apiJson(baseUrl, '/api/runs?profile=default', {
+      method: 'POST', body: { mode: 'goal', prompt: '[WRITE_THEN_FAIL]', workspacePath: defaultWorkspace,
+        successCriteria: [{ id: 'c1', description: 'output', type: 'file_exists', path: 'f06-write.log' }] },
+    });
+    assert.equal(failedCreate.ok, true, failedCreate.text);
+    const failedId = failedCreate.json.run.id;
+    const failedPlan = await waitForRunStatus(baseUrl, failedId, 'default', 'pending_approval');
+    const failedApprove = await apiJson(baseUrl, `/api/runs/${failedId}/approve?profile=default`, {
+      method: 'POST', body: { planVersion: failedPlan.plan.version, permissionMode: 'full' },
+    });
+    assert.equal(failedApprove.ok, true, failedApprove.text);
+    const failedRun = await waitForRunStatus(baseUrl, failedId, 'default', 'blocked');
+    assert.equal(failedRun.stopReason.code, 'effect_unknown');
+    assert.equal(fs.readFileSync(path.join(defaultWorkspace, 'f06-write.log'), 'utf8'), 'write\n');
+    assert.equal((await apiJson(baseUrl, `/api/runs/${failedId}/resume?profile=default`, { method: 'POST', body: {} })).status, 409);
+    assert.equal(fs.readFileSync(path.join(defaultWorkspace, 'f06-write.log'), 'utf8'), 'write\n');
 
     // -----------------------------------------------------------------------
     // Case 5B: Revoking target authorization before resume invalidates cached

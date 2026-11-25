@@ -518,7 +518,7 @@ export const FloatingInput: React.FC = () => {
   const isScrolledUp = useChatStore((s) => s.isScrolledUp);
   const activeSession = useChatStore(useShallow((s) => {
     const session = s.sessions.find((item) => item.id === s.activeSessionId);
-    return { goal: session?.goal, planMode: session?.planMode };
+    return { goal: session?.goal, planMode: session?.planMode, approvalMode: session?.approvalMode };
   }));
   const hasMessages = useChatStore((s) => (s.sessions.find((x) => x.id === s.activeSessionId)?.messages.length || 0) > 0);
   const [isScrollBtnHovered, setIsScrollBtnHovered] = useState(false);
@@ -551,11 +551,12 @@ export const FloatingInput: React.FC = () => {
   const {
     models,
     setDefaultModel,
-    approvalMode,
+    approvalMode: defaultApprovalMode,
     setApprovalMode,
     reasoningLevel,
     setReasoningLevel,
   } = useSettingsStore();
+  const approvalMode = activeSession.approvalMode || defaultApprovalMode;
   const { setSettingsOpen, setSettingsActiveTab, setBotsOpen } = useUIStore();
 
   const activeModel =
@@ -1418,14 +1419,23 @@ export const FloatingInput: React.FC = () => {
   }, [inputVal, commands.length]);
 
   const applyApprovalMode = (mode: ApprovalMode) => {
-    setApprovalMode(mode);
-    cortexEngine.setApprovalMode(mode);
+    const sessionId = useChatStore.getState().activeSessionId;
+    const goal = useGoalRunStore.getState().goal;
+    const profileId = useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
+    const targetGoal = goal && goal.sessionId === sessionId && goal.profileId === profileId ? goal : null;
+    if (sessionId) {
+      useChatStore.setState((state) => ({ sessions: state.sessions.map((session) =>
+        session.id === sessionId ? { ...session, approvalMode: mode,
+          ...(targetGoal ? { pendingGoalPermission: { runId: targetGoal.id, mode } } : {}),
+          lastUpdatedAt: Date.now() } : session) }));
+    } else setApprovalMode(mode);
+    cortexEngine.setApprovalMode(mode, sessionId);
     if (mode === 'full') {
       const ui = useUIStore.getState();
       const targetSessionId = useChatStore.getState().activeSessionId;
       for (const req of ui.pendingApprovals) {
         if (req.method !== 'confirm') continue;
-        if (targetSessionId && req.sessionId && req.sessionId !== targetSessionId) continue;
+        if (!targetSessionId || req.sessionId !== targetSessionId) continue;
         if (!ui.claimApproval(req.id)) continue;
         try {
           if (req.respond) req.respond(true);

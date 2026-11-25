@@ -1,9 +1,11 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { SelectMenu } from '../layout/SelectMenu';
 import { GoalReview, needsGoalReview } from './GoalReview';
+import { RunEffectReview, type EffectReviewInput } from './RunEffectReview';
 import { DEFAULT_PROFILE_ID, withProfileParam } from '../../lib/profiles';
 import {
   GOAL_STATUS_LABELS,
@@ -76,6 +78,8 @@ interface RunTask {
   action?: {
     id: string;
     status: string;
+    attempt?: number;
+    effect?: string;
     startedAt?: string;
     finishedAt?: string;
     note?: string;
@@ -251,6 +255,7 @@ interface ExecutionRun {
     tasks: RunTask[];
     warning?: string;
   };
+  verificationActions?: Array<{ id: string; criterionId: string; attempt: number; effect: string; command?: string }>;
   planHistory?: Array<{ version: number; savedAt: string; reason?: string }>;
   approvedPlanVersion?: number | null;
   authorization?: null | {
@@ -1015,7 +1020,9 @@ export const RunPanel: React.FC = () => {
   const sessionId = useChatStore((s) => s.activeSessionId);
   const currentProfileId =
     useProfileStore((s) => s.currentProfileId) || DEFAULT_PROFILE_ID;
-  const permissionMode = useSettingsStore((s) => s.approvalMode);
+  const defaultPermissionMode = useSettingsStore((s) => s.approvalMode);
+  const sessionPermissionMode = useChatStore((s) => s.sessions.find((session) => session.id === s.activeSessionId)?.approvalMode);
+  const permissionMode = sessionPermissionMode || defaultPermissionMode;
   // Read-only planning flag of the active session, read reactively. It only
   // gates resume/restore controls; it is never mutated here.
   const planMode = useChatStore((s) => {
@@ -1197,7 +1204,7 @@ export const RunPanel: React.FC = () => {
     fetchAbortRef.current = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         runApiUrl(`/api/runs?sessionId=${encodeURIComponent(sessionId)}`, profileId),
         { cache: 'no-store', signal: controller.signal }
       );
@@ -1411,7 +1418,7 @@ export const RunPanel: React.FC = () => {
     path: string,
     body?: unknown
   ) => {
-    const response = await fetch(
+    const response = await coreFetch(
       runApiUrl(`/api/runs/${encodeURIComponent(runId)}${path}`, scope.profileId),
       {
         method,
@@ -1487,7 +1494,7 @@ export const RunPanel: React.FC = () => {
     if (action === 'approve') {
       // Bind the approval transaction to the mode the user currently sees.
       // Full mode is broad enough that it needs an explicit second step.
-      const mode = options.permissionMode || useSettingsStore.getState().approvalMode;
+      const mode = options.permissionMode || useChatStore.getState().sessions.find((session) => session.id === runSessionId)?.approvalMode || 'ask';
       if (mode === 'full' && !options.confirmedFull) {
         setPendingFullApproval({
           runId: subject.id,
@@ -1514,7 +1521,7 @@ export const RunPanel: React.FC = () => {
       } else if (action === 'promote') {
         await request(scope, runId, 'POST', '/promote', {});
       } else if (action === 'approve') {
-        const mode = options.permissionMode || useSettingsStore.getState().approvalMode;
+        const mode = options.permissionMode || useChatStore.getState().sessions.find((session) => session.id === runSessionId)?.approvalMode || 'ask';
         await request(scope, runId, 'POST', '/approve', {
           // G2: bind approval to the pinned plan version and explicit mode.
           planVersion: subject.plan?.version,
@@ -2185,8 +2192,26 @@ export const RunPanel: React.FC = () => {
       onReview={(approved, note) => void act(approved ? 'review-approve' : 'review-reject', { reviewNote: note }, reviewGoal)} />
   ) : null;
 
+  const scopedGoalForEffect = selectedGoal && selectedGoal.sessionId === sessionId &&
+    (selectedGoal.profileId || DEFAULT_PROFILE_ID) === currentProfileId ? selectedGoal : null;
+  const hasUnknownEffect = (item: ExecutionRun | null) => Boolean(item &&
+    (item.plan?.tasks.some((task) => task.action?.effect === 'unknown') ||
+     item.verificationActions?.some((action) => action.effect === 'unknown')));
+  const effectTarget = hasUnknownEffect(scopedGoalForEffect) ? scopedGoalForEffect : scopedInlineRun;
+  const effectReview = effectTarget ? <RunEffectReview key={`${currentProfileId}:${sessionId}:${effectTarget.id}`}
+    run={effectTarget} onReview={async (input: EffectReviewInput) => {
+      const scope = captureProfileScope();
+      if ((effectTarget.profileId || DEFAULT_PROFILE_ID) !== scope.profileId ||
+          useChatStore.getState().activeSessionId !== effectTarget.sessionId) throw new Error('会话已切换，请刷新后核对。');
+      beginMutation();
+      await request(scope, effectTarget.id, 'POST', '/effects/review', input);
+      if (isProfileScopeCurrent(scope) && useChatStore.getState().activeSessionId === effectTarget.sessionId) {
+        await refreshRef.current();
+      }
+    }} /> : null;
+
   if (!scopedInlineRun || !run) {
-    return goalReview;
+    return <>{goalReview}{effectReview}</>;
   }
 
   const renderPlanEditor = (targetRun: ExecutionRun) => (
@@ -2583,6 +2608,7 @@ export const RunPanel: React.FC = () => {
   return (
     <>
     {goalReview}
+    {effectReview}
     <div
       id="cortex-run-panel"
       className="my-2 rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden text-xs"

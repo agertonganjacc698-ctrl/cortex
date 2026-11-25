@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import { WORKBENCH_BASE, WORKBENCH_HEADERS, workbenchJson } from './workbench';
 
 const route = `${WORKBENCH_BASE}/api/workbench/capabilities/workflow-access`;
@@ -39,7 +40,7 @@ function request(
   profileId: string,
   options: RequestInit = {}
 ): Promise<WorkflowAccess> {
-  return fetch(workflowAccessUrl(profileId), {
+  return coreFetch(workflowAccessUrl(profileId), {
     cache: 'no-store',
     ...options,
     headers: {

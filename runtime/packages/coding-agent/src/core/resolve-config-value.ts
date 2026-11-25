@@ -145,6 +145,7 @@ export function isConfigValueConfigured(config: string, env?: Record<string, str
 export function resolveConfigValue(config: string, env?: Record<string, string>): string | undefined {
 	const reference = parseConfigValueReference(config);
 	if (reference.type === "command") {
+		if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务不支持配置命令；请使用明确配置值");
 		return executeCommand(reference.config);
 	}
 	return resolveTemplate(reference.parts, env);
@@ -196,6 +197,7 @@ function executeWithDefaultShell(command: string): string | undefined {
 }
 
 function executeCommandUncached(commandConfig: string): string | undefined {
+	if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务不支持配置命令；请使用明确配置值");
 	const command = commandConfig.slice(1);
 	return process.platform === "win32"
 		? (() => {

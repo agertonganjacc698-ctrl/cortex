@@ -1,3 +1,5 @@
+import { openExternalLink } from '../../lib/chatLinks';
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUIStore } from '../../store/useUIStore';
@@ -193,10 +195,10 @@ export const SettingsModal: React.FC = () => {
     setMcpLoading(true);
     try {
       const [res, reaRes] = await Promise.all([
-        fetch(`${settingsCoreHttpBase()}${withProfileParam('/api/mcp', scope.profileId)}`, {
+        coreFetch(`${settingsCoreHttpBase()}${withProfileParam('/api/mcp', scope.profileId)}`, {
           cache: 'no-store',
         }),
-        fetch(`${settingsCoreHttpBase()}/api/rea/status`).catch(() => null),
+        coreFetch(`${settingsCoreHttpBase()}/api/rea/status`).catch(() => null),
       ]);
       if (!isProfileScopeCurrent(scope)) return;
       if (res.ok) {
@@ -262,7 +264,7 @@ export const SettingsModal: React.FC = () => {
         (item) => item.name.toLowerCase() === rootName.toLowerCase()
       );
       if (!collection) {
-        const res = await fetch(
+        const res = await coreFetch(
           withProfileParam(`${settingsCoreHttpBase()}/api/rag/collections`, scope.profileId),
           {
             method: 'POST',
@@ -285,7 +287,7 @@ export const SettingsModal: React.FC = () => {
       }
       for (let i = 0; i < documents.length; i += 40) {
         if (!isProfileScopeCurrent(scope)) return;
-        await fetch(
+        await coreFetch(
           withProfileParam(
             `${settingsCoreHttpBase()}/api/rag/collections/${encodeURIComponent(collection.id)}/documents/bulk`,
             scope.profileId
@@ -334,7 +336,7 @@ export const SettingsModal: React.FC = () => {
       }
       for (let i = 0; i < documents.length; i += 40) {
         if (!isProfileScopeCurrent(scope)) return;
-        await fetch(
+        await coreFetch(
           withProfileParam(
             `${settingsCoreHttpBase()}/api/rag/collections/${encodeURIComponent(collectionId)}/documents/bulk`,
             scope.profileId
@@ -423,6 +425,8 @@ export const SettingsModal: React.FC = () => {
   const [newModelId, setNewModelId] = useState('');
   const [newModelBaseUrl, setNewModelBaseUrl] = useState('');
   const [newModelApiKey, setNewModelApiKey] = useState('');
+  const [keyStatus, setKeyStatus] = useState<{ hasApiKey: boolean; hasSharedKey: boolean }>({ hasApiKey: false, hasSharedKey: false });
+  const [keyStatusError, setKeyStatusError] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [detectedContext, setDetectedContext] = useState<string | null>(null);
   const [detectedTokens, setDetectedTokens] = useState<number | null>(null);
@@ -458,7 +462,7 @@ export const SettingsModal: React.FC = () => {
     setMarketSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
+        const res = await coreFetch(
           withProfileParam(
             `${settingsCoreHttpBase()}/api/skills/market/search?q=${encodeURIComponent(query)}`,
             profileId
@@ -497,31 +501,18 @@ export const SettingsModal: React.FC = () => {
   }, [marketQuery, currentProfileId, profileRevision]);
 
   useEffect(() => {
-    if (!showAddModel || !editingModelId) return;
-    const model = useSettingsStore.getState().models.find((item) => item.id === editingModelId);
-    if (!model?.hasApiKey) {
-      setNewModelApiKey('');
-      return;
-    }
+    setNewModelApiKey('');
+    setKeyStatus({ hasApiKey: false, hasSharedKey: false });
+    setKeyStatusError('');
+    if (!showAddModel || !editingProvider) return;
     const scope = captureProfileScope();
-    let cancelled = false;
-    void fetch(
-      withProfileParam(
-        `${settingsCoreHttpBase()}/api/models/key?provider=${encodeURIComponent(model.provider)}`,
-        scope.profileId
-      ),
-      { cache: 'no-store' }
-    )
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (cancelled || !isProfileScopeCurrent(scope)) return;
-        setNewModelApiKey(String(data?.apiKey || ''));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [showAddModel, editingModelId, currentProfileId, profileRevision]);
+    const controller = new AbortController();
+    void coreFetch(withProfileParam(`${settingsCoreHttpBase()}/api/models/key?provider=${encodeURIComponent(editingProvider)}`, scope.profileId), { cache: 'no-store', signal: controller.signal })
+      .then((response) => { if (!response.ok) throw new Error('无法读取密钥状态'); return response.json(); })
+      .then((data) => { if (!controller.signal.aborted && isProfileScopeCurrent(scope)) setKeyStatus({ hasApiKey: Boolean(data.hasApiKey), hasSharedKey: Boolean(data.hasSharedKey) }); })
+      .catch(() => { if (!controller.signal.aborted && isProfileScopeCurrent(scope)) setKeyStatusError('无法读取密钥状态'); });
+    return () => controller.abort();
+  }, [showAddModel, editingModelId, editingProvider, currentProfileId, profileRevision]);
 
   const providerOptions = PROVIDER_PRESETS;
 
@@ -594,7 +585,7 @@ export const SettingsModal: React.FC = () => {
     if (!silent) setFetchNote(null);
     setFetchedModelFilter('');
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         withProfileParam(`${settingsCoreHttpBase()}/api/models/list`, scope.profileId),
         {
           method: 'POST',
@@ -746,7 +737,7 @@ export const SettingsModal: React.FC = () => {
     setTestingModel(true);
     setModelTestResult(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         withProfileParam(`${settingsCoreHttpBase()}/api/models/test`, scope.profileId),
         {
           method: 'POST',
@@ -1285,7 +1276,7 @@ export const SettingsModal: React.FC = () => {
                                   const scope = captureProfileScope();
                                   setInstallingSkillKey(key);
                                   try {
-                                    const res = await fetch(
+                                    const res = await coreFetch(
                                       withProfileParam(`${settingsCoreHttpBase()}/api/skills/market/install`, scope.profileId),
                                       {
                                         method: 'POST',
@@ -1361,7 +1352,7 @@ export const SettingsModal: React.FC = () => {
                                     onClick={async () => {
                                       const scope = captureProfileScope();
                                       setSkillDeleteConfirm(null);
-                                      const res = await fetch(
+                                      const res = await coreFetch(
                                         withProfileParam(`${settingsCoreHttpBase()}/api/skills/remove`, scope.profileId),
                                         {
                                           method: 'POST',
@@ -1612,7 +1603,7 @@ export const SettingsModal: React.FC = () => {
                           <button
                             onClick={() => {
                               if (!mcpAgentDir) return;
-                              void fetch(`${settingsCoreHttpBase()}/api/open-finder`, {
+                              void coreFetch(`${settingsCoreHttpBase()}/api/open-finder`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ path: mcpAgentDir }),
@@ -1644,11 +1635,11 @@ export const SettingsModal: React.FC = () => {
                                 setReaInstalling(true);
                                 setReaInstallError(null);
                                 try {
-                                  const res = await fetch(`${settingsCoreHttpBase()}/api/rea/install`, { method: 'POST' });
+                                  const res = await coreFetch(`${settingsCoreHttpBase()}/api/rea/install`, { method: 'POST' });
                                   const data = await res.json();
                                   if (!res.ok || data.error) setReaInstallError(data.error || '安装失败');
                                   else {
-                                    const status = await fetch(`${settingsCoreHttpBase()}/api/rea/status`).then((r) => r.json());
+                                    const status = await coreFetch(`${settingsCoreHttpBase()}/api/rea/status`).then((r) => r.json());
                                     setReaStatus(status);
                                   }
                                 } catch (err: any) {
@@ -1688,7 +1679,7 @@ export const SettingsModal: React.FC = () => {
                               </div>
                             </div>
                             <button
-                              onClick={() => window.open('https://rea.tools/', '_blank')}
+                              onClick={() => openExternalLink('https://rea.tools/')}
                               className="text-[10px] text-indigo-600 hover:underline shrink-0"
                             >
                               文档
@@ -1870,6 +1861,27 @@ export const SettingsModal: React.FC = () => {
                             </span>
                           </button>
                         </div>
+                        {editingProvider && <div className="mt-1 text-xs text-slate-500">
+                          {keyStatus.hasApiKey ? '已配置本 Profile 的 Key；留空保留，输入新值可替换。' : keyStatus.hasSharedKey ? '使用共享 Key；输入新值可设置本 Profile 的 Key。' : '尚未配置 Key。'}
+                          {keyStatus.hasApiKey && <button type="button" className="ml-2 text-rose-600" onClick={async () => {
+                            const scope = captureProfileScope();
+                            try {
+                              const response = await coreFetch(withProfileParam(`${settingsCoreHttpBase()}/api/models/save-key`, scope.profileId), {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: editingProvider, clear: true }),
+                              });
+                              if (!response.ok) throw new Error('清除失败');
+                              if (isProfileScopeCurrent(scope)) {
+                                setNewModelApiKey('');
+                                const statusResponse = await coreFetch(withProfileParam(`${settingsCoreHttpBase()}/api/models/key?provider=${encodeURIComponent(editingProvider)}`, scope.profileId));
+                                if (!statusResponse.ok) throw new Error('无法读取密钥状态');
+                                const status = await statusResponse.json();
+                                if (isProfileScopeCurrent(scope)) setKeyStatus({ hasApiKey: Boolean(status.hasApiKey), hasSharedKey: Boolean(status.hasSharedKey) });
+                                void useSettingsStore.getState().fetchModelStatus();
+                              }
+                            } catch { if (isProfileScopeCurrent(scope)) setKeyStatusError('清除失败，请重试'); }
+                          }}>清除本 Profile 的 Key</button>}
+                          {keyStatusError && <span className="text-rose-600">{keyStatusError}</span>}
+                        </div>}
                       </div>
                     </div>
 

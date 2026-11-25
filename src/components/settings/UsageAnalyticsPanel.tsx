@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useProfileStore } from '../../store/useProfileStore';
@@ -270,7 +271,7 @@ export const UsageAnalyticsPanel: React.FC = () => {
         includeRemoved: includeRemoved ? '1' : '0',
       }).toString();
       const url = `${coreHttpBase()}${withProfileParam(`/api/usage/analytics?${qs}`, currentProfileId)}`;
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await coreFetch(url, { cache: 'no-store' });
       if (seq !== requestSeqRef.current) return;
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);

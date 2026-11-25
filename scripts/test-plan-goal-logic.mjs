@@ -88,12 +88,16 @@ test('Scenario 1: Plan mode allows read-only tools and hard-blocks mutating/MCP/
     CORTEX_BRIDGE: process.env.CORTEX_BRIDGE,
     CORTEX_SUBAGENT: process.env.CORTEX_SUBAGENT,
     CORTEX_RUN_APPROVED: process.env.CORTEX_RUN_APPROVED,
+    CORTEX_RUN_APPROVAL_MODE: process.env.CORTEX_RUN_APPROVAL_MODE,
+    CORTEX_UNATTENDED: process.env.CORTEX_UNATTENDED,
     CORTEX_PLAN_MODE_FILE: process.env.CORTEX_PLAN_MODE_FILE,
   };
   try {
     process.env.CORTEX_BRIDGE = '1';
     process.env.CORTEX_SUBAGENT = '1'; // Even a subagent MUST NOT bypass Plan mode!
     process.env.CORTEX_RUN_APPROVED = '1';
+    process.env.CORTEX_RUN_APPROVAL_MODE = 'full';
+    process.env.CORTEX_UNATTENDED = '1';
     process.env.CORTEX_PLAN_MODE_FILE = flagFile;
 
     const mod = await import(`${pathToFileURL(extPath).href}?t=${Date.now()}`);
@@ -110,6 +114,11 @@ test('Scenario 1: Plan mode allows read-only tools and hard-blocks mutating/MCP/
       const res = await toolCallHandler({ toolName, input: {} }, {});
       assert.equal(res, undefined, `read-only tool ${toolName} should be allowed in Plan mode`);
     }
+
+    // An ambient legacy approved flag cannot supply task-scoped authority.
+    delete process.env.CORTEX_RUN_APPROVAL_MODE;
+    assert.equal((await toolCallHandler({ toolName: 'read', input: {} }, {}))?.block, true);
+    process.env.CORTEX_RUN_APPROVAL_MODE = 'full';
 
     // Mutating, shell, MCP, delegate, and unknown tools are hard-blocked
     for (const toolName of ['write', 'edit', 'bash', 'delegate_agent', 'mcp__github__create_issue', 'unknown_tool']) {
@@ -240,7 +249,8 @@ test('Scenario 4, 5 & 6: Pause/resume from checkpoint, duplicate execution lock,
     const paused = store.getRun(run.id);
     assert.equal(paused.status, 'paused');
     assert.equal(paused.plan.tasks[0].status, 'completed');
-    assert.equal(paused.plan.tasks[1].status, 'pending');
+    assert.equal(paused.plan.tasks[1].status, 'failed');
+    assert.equal(paused.plan.tasks[1].action.effect, 'unknown');
     assert.equal(paused.plan.tasks[1].needsRecheck, true);
 
     // Scenario 6: simulate crash/restart with an in-flight step
@@ -256,9 +266,21 @@ test('Scenario 4, 5 & 6: Pause/resume from checkpoint, duplicate execution lock,
     const recovered = freshStore.getRun(run.id);
     assert.equal(recovered.status, 'paused');
     assert.equal(recovered.plan.tasks[0].status, 'completed');
-    assert.equal(recovered.plan.tasks[1].status, 'pending');
+    assert.equal(recovered.plan.tasks[1].status, 'failed');
+    assert.equal(recovered.plan.tasks[1].action.effect, 'unknown');
     assert.equal(recovered.plan.tasks[1].needsRecheck, true);
 
+    // The paused t2 fake only returned an in-memory cancellation and wrote no
+    // artifact. A blind resume stays blocked until this fact is reconciled.
+    assert.equal(fs.existsSync(path.join(tmpDir, 'out.txt')), false);
+    freshStore.updateRun(run.id, { status: 'running', goal: { ...recovered.goal, status: 'running' } });
+    const blockedExec = createRunExecutor({ store: freshStore, defaultWorkspacePath: tmpDir,
+      runTask: async () => { throw new Error('must not dispatch'); }, verify: async () => ({ status: 'passed', checks: [] }) });
+    await blockedExec.execute(run.id);
+    const held = freshStore.getRun(run.id), task = held.plan.tasks[1];
+    assert.equal(held.stopReason.code, 'effect_unknown');
+    assert.ok(freshStore.resolveUnknownEffect(run.id, { taskId: task.id, actionId: task.action.id,
+      attempt: task.action.attempt, planVersion: held.plan.version, goalVersion: held.goal.version || 1, resolution: 'not_applied' }));
     // Resume after restart: t1 MUST NOT re-run; only t2 runs from checkpoint
     freshStore.updateRun(run.id, { status: 'running', goal: { ...recovered.goal, status: 'running' } });
     const resumedSteps = [];
@@ -279,7 +301,7 @@ test('Scenario 4, 5 & 6: Pause/resume from checkpoint, duplicate execution lock,
       }),
     });
     await resumedExec.execute(run.id);
-    assert.deepEqual(resumedSteps, [{ id: 't2', hasRecheckNotice: true }]);
+    assert.deepEqual(resumedSteps, [{ id: 't2', hasRecheckNotice: false }]);
     assert.equal(freshStore.getRun(run.id).status, 'completed');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1,3 +1,6 @@
+import { cortexSandboxEnabled, getCortexSandbox } from "./cortex-sandbox.ts";
+import { detectSupportedImageMimeType } from "../utils/mime.ts";
+import { getShellConfig } from "../utils/shell.ts";
 /**
  * AgentSession - Core abstraction for agent lifecycle and session management.
  *
@@ -764,19 +767,38 @@ export class AgentSession {
 		{ toolCall, args }: BeforeToolCallContext,
 		parentToolCallId?: string,
 	): Promise<BeforeToolCallResult | undefined> {
+		if (cortexSandboxEnabled) {
+			const source = this._toolDefinitions.get(toolCall.name)?.sourceInfo.path;
+			if (source === "builtin:cortex-purge" || source === "builtin:codemode") {
+				throw new Error("此工具尚不支持受限任务隔离，请使用受限文件或 shell 工具");
+			}
+		}
 		const runner = this._extensionRunner;
 		if (!runner.hasHandlers("tool_call")) {
+			if (cortexSandboxEnabled) throw new Error("缺少工具安全授权 hook");
 			return undefined;
 		}
 
 		try {
-			return await runner.emitToolCall({
+			const result = await runner.emitToolCall({
 				type: "tool_call",
 				toolName: toolCall.name,
 				toolCallId: toolCall.id,
 				...(parentToolCallId ? { parentToolCallId } : {}),
 				input: args as Record<string, unknown>,
 			});
+			if (cortexSandboxEnabled && !result?.block) {
+				const sandbox = await getCortexSandbox();
+				sandbox.scope();
+				if (toolCall.name === "bash") {
+					const command = (args as Record<string, unknown>).command;
+					if (typeof command !== "string") throw new Error("无效的 shell 命令");
+					sandbox.issue(toolCall.id, command, process.env.CORTEX_UNATTENDED === "1" ? "none" : "approved");
+				} else if (["powershell", "grep", "find", "ls"].includes(toolCall.name)) {
+					throw new Error("此工具尚不支持受限任务隔离");
+				}
+			}
+			return result;
 		} catch (err) {
 			if (err instanceof Error) {
 				throw err;
@@ -3991,6 +4013,15 @@ export class AgentSession {
 		const autoResizeImages = this.settingsManager.getImageAutoResize();
 		const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
 		const shellPath = this.settingsManager.getShellPath();
+		const sandboxFiles = {
+			readFile: async (file: string) => (await getCortexSandbox()).files.readFile(file),
+			writeFile: async (file: string, content: string) => (await getCortexSandbox()).files.writeFile(file, content),
+			mkdir: async (dir: string) => (await getCortexSandbox()).files.mkdir(dir),
+			accessRead: async (file: string) => (await getCortexSandbox()).files.accessRead(file),
+			accessWrite: async (file: string) => (await getCortexSandbox()).files.accessWrite(file),
+			async *createReadStream(file: string, options: { signal?: AbortSignal }) { yield* (await getCortexSandbox()).files.createReadStream(file, options); },
+			detectImageMimeType: async (file: string) => detectSupportedImageMimeType(await (await getCortexSandbox()).files.sniff(file)),
+		};
 		const baseToolDefinitions = this._baseToolsOverride
 			? Object.fromEntries(
 					Object.entries(this._baseToolsOverride).map(([name, tool]) => [
@@ -3999,8 +4030,15 @@ export class AgentSession {
 					]),
 				)
 			: createAllToolDefinitions(this._cwd, {
-					read: { autoResizeImages },
-					bash: { commandPrefix: shellCommandPrefix, shellPath },
+					read: { autoResizeImages, ...(cortexSandboxEnabled ? { operations: { ...sandboxFiles, access: sandboxFiles.accessRead } } : {}) },
+					write: cortexSandboxEnabled ? { operations: sandboxFiles } : undefined,
+					edit: cortexSandboxEnabled ? { operations: { ...sandboxFiles, access: async (file: string) => { await sandboxFiles.accessRead(file); await sandboxFiles.accessWrite(file); } } } : undefined,
+					bash: { commandPrefix: shellCommandPrefix, shellPath, ...(cortexSandboxEnabled ? { operations: {
+						exec: async (command, cwd, options) => {
+							const shell = getShellConfig(shellPath);
+							return (await getCortexSandbox()).shell({ ...options, command, cwd, shell: shell.shell, shellArgs: shell.args, commandTransport: shell.commandTransport || "argv" });
+						},
+					} } : {}) },
 				});
 
 		this._baseToolDefinitions = new Map(

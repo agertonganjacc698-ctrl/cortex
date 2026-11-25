@@ -212,7 +212,7 @@ function comparisonDetails(before, after) {
 
 export function createWorkbenchCapabilities({
   externalAgents, resolveProfile, resolveContext, readBody, workspace, detectConnections, beforeRemoveConnection,
-  runWorkflowNode, delegateProfile, authorizeExternalDelegate, authorizeProfile, workflowAccess,
+  runWorkflowNode, delegateProfile, authorizeExternalDelegate, authorizeProfile, workflowAccess, authorizeScopeAction,
 }) {
   const images = createImageService();
   const scopes = new Map();
@@ -434,6 +434,7 @@ export function createWorkbenchCapabilities({
   async function execute(scope, body, signal) {
     const { profile, cwd } = scope;
     if (scope.planning) throw fail('计划模式下只制定计划，请先退出计划模式', 403);
+    if (typeof authorizeScopeAction === 'function') authorizeScopeAction(scope, body);
     if (body.tool === 'list_workflow_profiles') return listWorkflowProfiles(scope);
     if (body.tool === 'run_staged_workflow') return runStagedWorkflow(scope, body, signal);
     if (body.tool === 'delegate_profile') return runProfileDelegation(scope, body, signal);

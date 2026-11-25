@@ -38,6 +38,12 @@ if (typeof module.registerHooks === 'function') {
         if (mapped) {
           return { shortCircuit: true, url: mapped };
         }
+        // Browser modules use bundler-style local TS imports. Resolve only
+        // repository src files when a Node regression imports those modules.
+        if (error.code === 'ERR_MODULE_NOT_FOUND' && specifier.startsWith('.') && context.parentURL?.startsWith(pathToFileURL(path.join(ROOT_DIR, 'src') + path.sep).href)) {
+          const candidate = new URL(specifier + '.ts', context.parentURL);
+          if (fs.existsSync(candidate)) return { shortCircuit: true, url: candidate.href };
+        }
         throw error;
       }
     },

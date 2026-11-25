@@ -20,12 +20,14 @@
  */
 
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -94,6 +96,7 @@ import { createInterface } from 'node:readline';
 
 const traceLog = process.env.CORTEX_TEST_TRACE_LOG || '';
 const send = (obj) => console.log(JSON.stringify(obj));
+${FAKE_TURN_SCOPE_HANDLER}
 
 function appendTrace(entry) {
   if (!traceLog) return;
@@ -124,6 +127,7 @@ for await (const raw of stdin) {
     send({ id: msg.id, type: 'response', success: true, data: { sessionFile: null } });
     continue;
   }
+  if (acceptTurnScope(msg, send)) continue;
   if (msg.type !== 'prompt') continue;
   const prompt = String(msg.message || '');
   const snapshotIdx = process.argv.indexOf('--append-system-prompt');
@@ -292,7 +296,7 @@ for await (const raw of stdin) {
 
 function openWs(wsUrl) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl, testCoreWsOptions(wsUrl));
     const events = [];
     const waiters = [];
     ws.on('message', (raw) => {
@@ -545,6 +549,7 @@ test('E2E isolated Core: dual-profile serial loop, isolation, auth, delegate_pro
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmp);
   const wsUrl = `ws://127.0.0.1:${port}/agent`;
 
   let logs = '';

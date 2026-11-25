@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useUIStore } from '../../store/useUIStore';
 import { SelectMenu } from '../layout/SelectMenu';
@@ -106,7 +107,7 @@ export const ScheduledTasksModal: React.FC = () => {
     const epoch = profileEpochRef.current;
     const seq = ++requestSeqRef.current;
     try {
-      const res = await fetch(`${BRIDGE}${tasksUrl('/api/tasks', profileId)}`, {
+      const res = await coreFetch(`${BRIDGE}${tasksUrl('/api/tasks', profileId)}`, {
         cache: 'no-store',
       });
       const data = await res.json();
@@ -220,7 +221,7 @@ export const ScheduledTasksModal: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${BRIDGE}${tasksUrl('/api/tasks', ctx.profileId)}`,
         {
           method: 'POST',
@@ -255,7 +256,7 @@ export const ScheduledTasksModal: React.FC = () => {
   const updateTask = async (task: Task, updates: Partial<Task>) => {
     const ctx = beginAction();
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${BRIDGE}${tasksUrl('/api/tasks', ctx.profileId)}`,
         {
           method: 'POST',
@@ -277,7 +278,7 @@ export const ScheduledTasksModal: React.FC = () => {
     const ctx = beginAction();
     setBusy(true);
     try {
-      await fetch(
+      await coreFetch(
         `${BRIDGE}${tasksUrl(
           `/api/tasks/${encodeURIComponent(task.id)}/run`,
           ctx.profileId
@@ -294,7 +295,7 @@ export const ScheduledTasksModal: React.FC = () => {
   const removeTask = async (task: Task) => {
     const ctx = beginAction();
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${BRIDGE}${tasksUrl(
           `/api/tasks/${encodeURIComponent(task.id)}`,
           ctx.profileId

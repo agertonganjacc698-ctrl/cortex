@@ -103,6 +103,7 @@ export function createDefaultTransport(
 	authProvider: AuthProvider | undefined,
 ): McpTransport {
 	const { config, name } = entry;
+	if (process.env.CORTEX_BRIDGE === "1") throw new Error("受限任务暂不支持未经宿主验证的 MCP 配置");
 	if ("url" in config) {
 		return new StreamableHttpTransport({
 			url: config.url,

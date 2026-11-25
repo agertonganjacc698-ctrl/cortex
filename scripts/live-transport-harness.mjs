@@ -44,7 +44,9 @@ function installTypeScriptHooks() {
     load(url, context, nextLoad) {
       if (url.startsWith('file:') && /\.(ts|tsx|mts|cts)$/.test(url)) {
         const filename = fileURLToPath(url);
-        const source = fs.readFileSync(filename, 'utf8');
+        let source = fs.readFileSync(filename, 'utf8');
+        // Match Vite's compile-time dev value while executing the real auth module.
+        if (filename.endsWith('/src/lib/coreAuth.ts')) source = source.replaceAll('import.meta.env.DEV', 'true');
         const output = ts.transpileModule(source, {
           fileName: filename,
           compilerOptions: {
@@ -69,9 +71,11 @@ export class FakeWebSocket {
   static CLOSING = 2;
   static CLOSED = 3;
   static instances = [];
+  static autoAuthenticate = true;
 
   static reset() {
     FakeWebSocket.instances = [];
+    FakeWebSocket.autoAuthenticate = true;
   }
 
   constructor(url) {
@@ -88,6 +92,9 @@ export class FakeWebSocket {
     const frame = JSON.parse(raw);
     if (this.sendHook) this.sendHook(frame, this);
     this.sent.push(frame);
+    if (frame.type === 'auth' && FakeWebSocket.autoAuthenticate) {
+      queueMicrotask(() => { if (this.readyState === FakeWebSocket.OPEN) this.message({ type: 'auth_ok' }); });
+    }
   }
 
   close() {
@@ -174,6 +181,16 @@ const MODEL = {
 export async function loadRuntime() {
   installTypeScriptHooks();
   globalThis.WebSocket = FakeWebSocket;
+  const storage = () => {
+    const values = new Map();
+    return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key), clear: () => values.clear() };
+  };
+  const localStorage = storage();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: localStorage });
+  // Node's BroadcastChannel keeps the process alive; this harness tests one window.
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
+  globalThis.window = Object.assign(new EventTarget(), { location: { href: 'http://localhost:1420/', origin: 'http://localhost:1420' }, prompt: () => 'a'.repeat(64), localStorage, sessionStorage: storage(), setTimeout, clearTimeout });
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   // Tests must never reach a real Core/provider endpoint. Stores only fetch on
   // explicit actions; refusing requests keeps a stray profile subscription or
   // model refresh local.

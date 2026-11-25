@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useUIStore } from '../../store/useUIStore';
@@ -530,7 +531,7 @@ export const Sidebar: React.FC = () => {
         );
         bridgeBase = `${parsed.protocol === 'wss:' ? 'https:' : 'http:'}//${parsed.host}`;
       } catch {}
-      const res = await fetch(`${bridgeBase}/api/open-finder`, {
+      const res = await coreFetch(`${bridgeBase}/api/open-finder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: target }),

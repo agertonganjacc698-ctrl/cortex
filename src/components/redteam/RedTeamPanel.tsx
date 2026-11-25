@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useUIStore } from '../../store/useUIStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -113,12 +114,12 @@ export const RedTeamPanel: React.FC = () => {
     try {
       const query = engagement ? `?engagement=${encodeURIComponent(engagement)}` : '';
       const [snapRes, envRes, statusRes, digestRes, filesRes, targetsRes] = await Promise.all([
-        fetch(`${BRIDGE}/api/redteam/snapshot${query}`),
-        fetch(`${BRIDGE}/api/redteam/env`),
-        fetch(`${BRIDGE}/api/redteam/status`),
-        fetch(`${BRIDGE}/api/redteam/digest${query}`),
-        fetch(`${BRIDGE}/api/redteam/attack-files${query}`),
-        fetch(`${BRIDGE}/api/redteam/targets${query}`),
+        coreFetch(`${BRIDGE}/api/redteam/snapshot${query}`),
+        coreFetch(`${BRIDGE}/api/redteam/env`),
+        coreFetch(`${BRIDGE}/api/redteam/status`),
+        coreFetch(`${BRIDGE}/api/redteam/digest${query}`),
+        coreFetch(`${BRIDGE}/api/redteam/attack-files${query}`),
+        coreFetch(`${BRIDGE}/api/redteam/targets${query}`),
       ]);
       if (!snapRes.ok) throw new Error(`snapshot ${snapRes.status}`);
       setData(await snapRes.json());
@@ -284,7 +285,7 @@ export const RedTeamPanel: React.FC = () => {
                 <button
                   onClick={async () => {
                     try {
-                      const res = await fetch(`${BRIDGE}/api/redteam/config`, {
+                      const res = await coreFetch(`${BRIDGE}/api/redteam/config`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(envForm),
@@ -365,7 +366,7 @@ export const RedTeamPanel: React.FC = () => {
                   <button
                     onClick={async () => {
                       try {
-                        const res = await fetch(`${BRIDGE}/api/redteam/config`, {
+                        const res = await coreFetch(`${BRIDGE}/api/redteam/config`, {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify(envForm),
@@ -596,7 +597,7 @@ export const RedTeamPanel: React.FC = () => {
                           key={file.id}
                           onClick={async () => {
                             try {
-                              const res = await fetch(
+                              const res = await coreFetch(
                                 `${BRIDGE}/api/redteam/attack-file?engagement=${encodeURIComponent(
                                   data?.active || ''
                                 )}&id=${file.id}`

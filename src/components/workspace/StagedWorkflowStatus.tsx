@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useEffect, useState } from 'react';
 import {
   WORKBENCH_BASE, WORKBENCH_HEADERS, workbenchError, workbenchJson, workbenchQuery,
@@ -167,7 +168,7 @@ export function StagedWorkflowStatus({ profileId, sessionId, projectId, rootDir,
       let timedOut = false;
       const timeout = setTimeout(() => { timedOut = true; request.abort(); }, 8000);
       try {
-        const response = await fetch(url, {
+        const response = await coreFetch(url, {
           headers: WORKBENCH_HEADERS, cache: 'no-store', signal: request.signal,
         });
         const payload = await workbenchJson<unknown>(response, '无法读取阶段协作状态');

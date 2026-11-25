@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRuntime } from './live-transport-harness.mjs';
+import { loadRuntime, waitFor } from './live-transport-harness.mjs';
 
 await loadRuntime();
 
@@ -11,9 +11,45 @@ const {
   setGoalRunScope,
   releaseGoalRunScope,
 } = await import('../src/store/useGoalRunStore.ts');
-const { applyGoalRunEvent, clearGoalStreamTracking } = await import(
+const { applyGoalRunEvent, clearGoalStreamTracking, subscribeGoalEventStream } = await import(
   '../src/lib/goalEventStream.ts'
 );
+
+test('Goal stream uses authenticated fetch and resumes its cursor after reconnect', async () => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  const sessionId = 'f01-stream-auth';
+  const event = { seq: 17, id: 'f01-stream-auth:17', ts: Date.now(), runId: 'f01-run', profileId: 'default', sessionId, type: 'text_delta', text: 'fixture' };
+  globalThis.fetch = async (input, init) => {
+    requests.push({ url: new URL(String(input)), headers: new Headers(init.headers), signal: init.signal });
+    const first = requests.length === 1;
+    return new Response(new ReadableStream({
+      start(controller) {
+        if (first) {
+          const text = `event: run_event\ndata: ${JSON.stringify(event)}\n\n`;
+          controller.enqueue(new TextEncoder().encode(text.slice(0, 13)));
+          controller.enqueue(new TextEncoder().encode(text.slice(13)));
+          controller.close();
+        } else init.signal.addEventListener('abort', () => controller.close(), { once: true });
+      },
+    }), { status: 200 });
+  };
+  let stop;
+  try {
+    stop = subscribeGoalEventStream({ profileId: 'default', sessionId });
+    await waitFor(() => requests.length === 2, 'SSE reconnect', 3000);
+    assert.equal(requests[0].headers.get('X-Cortex-UI-Secret'), 'a'.repeat(64));
+    assert.equal(requests[1].headers.get('X-Cortex-UI-Secret'), 'a'.repeat(64));
+    assert.equal(requests[0].url.searchParams.get('afterSeq'), '0');
+    assert.equal(requests[1].url.searchParams.get('afterSeq'), '17');
+    assert.equal(requests[1].url.searchParams.get('profile'), 'default');
+    assert.ok(!requests[1].url.href.includes('a'.repeat(64)), 'credential is not in the URL');
+  } finally {
+    stop?.();
+    globalThis.fetch = previousFetch;
+  }
+  assert.equal(requests[1].signal.aborted, true, 'disposing aborts the active stream');
+});
 
 test('applyGoalRunEvent streams text, tools, incremental output, subagents, delegations, and enforces scope/dedupe/version guards', () => {
   useProfileStore.setState({ currentProfileId: 'default' });

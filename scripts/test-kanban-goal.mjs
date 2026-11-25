@@ -1038,7 +1038,7 @@ test('separate profile stores do not share goal cards and enforce identity', (t)
 // ---------------------------------------------------------------------------
 
 test('schema v1 boards migrate additively and keep existing cards readable', (t) => {
-  assert.equal(KANBAN_SCHEMA_VERSION, 3);
+  assert.equal(KANBAN_SCHEMA_VERSION, 4);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-kanban-goal-migrate-'));
   const dbPath = path.join(dir, 'kanban.db');
@@ -1105,7 +1105,7 @@ test('schema v1 boards migrate additively and keep existing cards readable', (t)
   const migratedVersion = new DatabaseSync(dbPath);
   try {
     const row = migratedVersion.prepare('PRAGMA user_version').get();
-    assert.equal(Number(row.user_version), 3);
+    assert.equal(Number(row.user_version), 4);
   } finally {
     migratedVersion.close();
   }

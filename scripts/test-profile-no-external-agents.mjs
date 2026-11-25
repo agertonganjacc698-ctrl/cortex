@@ -13,7 +13,9 @@
  * 5. Main Agent (`default`) and authorized independent external Bot (`bot.source.kind === 'external'`) preservation
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,7 +68,9 @@ async function waitForHealth(baseUrl, timeoutMs = 15000) {
 }
 
 async function apiJson(baseUrl, pathname, { method = 'GET', body = null, headers = {} } = {}) {
-  const res = await fetch(`${baseUrl}${pathname}`, {
+  // Agent POST uses its own scoped lease; never add a host credential to bypass probes.
+  const send = method === 'POST' && pathname.split('?')[0] === '/api/workbench/agents' ? globalThis.fetch : fetch;
+  const res = await send(`${baseUrl}${pathname}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -145,7 +149,8 @@ import readline from 'node:readline';
 
 const TRACE = ${JSON.stringify(traceLogPath)};
 const profileId = process.env.CORTEX_PROFILE || 'default';
-const capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+let capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+${FAKE_TURN_SCOPE_HANDLER}
 const capUrl = process.env.CORTEX_CAPABILITY_URL || '';
 const extAllowedEnv = process.env.CORTEX_EXTERNAL_AGENT_ALLOWED || '';
 const isHandoffChild = process.env.CORTEX_HANDOFF_CHILD === '1';
@@ -175,6 +180,7 @@ const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity 
 rl.on('line', async (line) => {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
+  if (acceptTurnScope(msg, emit)) { capToken = process.env.CORTEX_CAPABILITY_TOKEN || ''; return; }
   if (msg.type !== 'prompt') return;
   const prompt = String(msg.message || '');
 
@@ -537,15 +543,16 @@ test('Unit 3: security-policy + cortex-security block Shell & MCP external-agent
 
 test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal), A->B->A works, Main Agent & External Bot preserved', { timeout: 90000 }, async () => {
   const tmpHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-t0034-e2e-')));
-  const traceLogPath = path.join(tmpHome, 'trace.jsonl');
-  const spawnLogPath = path.join(tmpHome, 'ext-spawn.log');
-  const fakeEnginePath = createFakeEngine(tmpHome, traceLogPath);
-  const mockAcpPath = createMockAcpAdapter(tmpHome, spawnLogPath);
-  const port = await getFreePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
-
   const defaultWs = path.join(tmpHome, 'default-workspace');
   fs.mkdirSync(defaultWs, { recursive: true });
+  const traceLogPath = path.join(tmpHome, 'trace.jsonl');
+  const spawnLogPath = path.join(defaultWs, 'ext-spawn.log');
+  const fakeEnginePath = createFakeEngine(tmpHome, traceLogPath);
+  const mockAcpPath = createMockAcpAdapter(defaultWs, spawnLogPath);
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
+
   const agentDir = path.join(tmpHome, '.cortex', 'agent');
   fs.mkdirSync(agentDir, { recursive: true });
   fs.writeFileSync(
@@ -560,6 +567,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     env: {
       ...process.env,
       HOME: tmpHome,
+      CORTEX_DEV_UI_ORIGIN: 'http://localhost:1420',
       USERPROFILE: tmpHome,
       PORT: String(port),
       CORTEX_PORT: String(port),
@@ -590,7 +598,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
           transport: 'acp',
           command: mockAcpPath,
           args: [],
-          projects: [tmpHome],
+          projects: [defaultWs],
         },
       },
     });
@@ -679,7 +687,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       }
     );
     assert.equal(directHttpBypassAlpha.status, 401, `unauthenticated /api/workbench/agents on alpha must be 401: ${directHttpBypassAlpha.text}`);
-    assert.equal(directHttpBypassAlpha.json.code, 'WORKBENCH_AGENT_AUTH_REQUIRED');
+    assert.equal(directHttpBypassAlpha.json.code, 'HOST_AUTH_REQUIRED');
 
     const directHttpSpoofDefault = await apiJson(
       baseUrl,
@@ -758,7 +766,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       method: 'POST',
       body: {
         action: 'save',
-        connection: { id: 'mock-acp-unauth', name: 'Unauthorized ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [tmpHome] },
+        connection: { id: 'mock-acp-unauth', name: 'Unauthorized ACP', transport: 'acp', command: mockAcpPath, args: [], projects: [defaultWs] },
       },
     });
     assert.equal(saveUnauth.ok, true, saveUnauth.text);
@@ -789,7 +797,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     assert.equal(spawnCount(), 0, 'external adapter MUST NOT have been spawned after all bypass/unauth checks');
 
     // 6. Direct WS chat on alpha (dutyEnforcementEnabled=false) -> capability endpoint rejects delegate & list, adapter NOT spawned
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const events = [];
     ws.on('message', (raw) => {
       try { events.push(JSON.parse(raw.toString())); } catch {}
@@ -858,8 +866,13 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
 
     // 8. Default Main Agent keeps original external Agent capability
     const defaultTurn = await sendWsPrompt('default', 'sess-default-1', defaultWs, '[TRY_DIRECT_EXT_AGENT] 主 Agent 外调保持可用');
-    assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:200:MOCK_ACP_OK/, `default Main Agent should still delegate, got: ${defaultTurn.text}`);
-    assert.equal(spawnCount(), 1, 'default Main Agent spawned mock-acp exactly once');
+    if (process.platform === 'darwin') {
+      assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:200:MOCK_ACP_OK/, `default Main Agent should still delegate, got: ${defaultTurn.text}`);
+      assert.equal(spawnCount(), 1, 'default Main Agent spawned mock-acp exactly once');
+    } else {
+      assert.match(defaultTurn.text, /EXTERNAL_ATTEMPT_RESULT:409:受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn ACP');
+    }
 
     // 9. Authorized independent external Bot (`bot.source.kind === 'external'`) keeps original behavior
     const createBot = await apiJson(baseUrl, '/api/bots?profile=default', {
@@ -878,7 +891,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     assert.equal(bindBot.ok, true, bindBot.text);
     const botSessionId = createBot.json.chat?.sessionId || `bot-${botId}`;
 
-    const botWs = new WebSocket(`ws://127.0.0.1:${port}/?bot=${encodeURIComponent(botId)}`);
+    const botWs = new WebSocket(`ws://127.0.0.1:${port}/?bot=${encodeURIComponent(botId)}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const botEvents = [];
     botWs.on('message', (raw) => {
       try { botEvents.push(JSON.parse(raw.toString())); } catch {}
@@ -904,9 +917,15 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       await new Promise((r) => setTimeout(r, 80));
     }
     try { botWs.close(); } catch {}
-    assert.equal(botDone?.type, 'done', `external Bot turn should succeed, got: ${JSON.stringify(botDone)}`);
-    assert.match(String(botDone?.entry?.content || ''), /MOCK_ACP_OK/);
-    assert.equal(spawnCount(), 2, 'independent external Bot spawned mock-acp as expected');
+    if (process.platform === 'darwin') {
+      assert.equal(botDone?.type, 'done', `external Bot turn should succeed, got: ${JSON.stringify(botDone)}`);
+      assert.match(String(botDone?.entry?.content || ''), /MOCK_ACP_OK/);
+      assert.equal(spawnCount(), 2, 'independent external Bot spawned mock-acp as expected');
+    } else {
+      assert.equal(botDone?.type, 'error');
+      assert.match(String(botDone?.message || ''), /受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn the external Bot');
+    }
 
     // 10. T003-4-R1: Main Agent via verified UI lease starts & follows up authorized mock-acp;
     // revoking authorization blocks subsequent followup!
@@ -915,6 +934,26 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       headers: { 'X-Cortex-Agent-Token': defaultLease.json.token },
       body: { action: 'start', profile: 'default', sessionId: 's-default-ui', workspacePath: defaultWs, agentId: 'mock-acp', prompt: 'legit ui start' },
     });
+    if (process.platform !== 'darwin') {
+      assert.equal(uiStart.status, 200, 'start returns a tracked asynchronous run');
+      const unsupportedDeadline = Date.now() + 8000;
+      let unsupported;
+      while (Date.now() < unsupportedDeadline) {
+        const st = await apiJson(baseUrl, `/api/workbench/agents?profile=default&sessionId=s-default-ui&workspacePath=${encodeURIComponent(defaultWs)}`);
+        unsupported = (st.json.runs || []).find(r => r.id === uiStart.json.id);
+        if (unsupported?.status === 'failed') break;
+        await new Promise(r => setTimeout(r, 80));
+      }
+      assert.equal(unsupported?.status, 'failed');
+      assert.match(String(unsupported.error || ''), /受限工具隔离当前仅支持已验证的 macOS 环境/);
+      assert.equal(spawnCount(), 0, 'unsupported platform must not spawn via UI lease');
+      const revoked = await apiJson(baseUrl, '/api/workbench/capabilities/settings?profile=default', { method: 'PATCH', body: { delegate: [] } });
+      assert.equal(revoked.ok, true);
+      const retry = await apiJson(baseUrl, '/api/workbench/agents', { method: 'POST', headers: { 'X-Cortex-Agent-Token': defaultLease.json.token }, body: { action: 'start', profile: 'default', sessionId: 's-default-ui', workspacePath: defaultWs, agentId: 'mock-acp', prompt: 'after revoke' } });
+      assert.equal(retry.status, 403, 'revoked authorization must still block on unsupported platform');
+      assert.equal(spawnCount(), 0);
+      return;
+    }
     assert.equal(uiStart.status, 200, `default UI lease start should succeed: ${uiStart.text}`);
     const uiRunId = uiStart.json.id;
     assert.ok(uiRunId);

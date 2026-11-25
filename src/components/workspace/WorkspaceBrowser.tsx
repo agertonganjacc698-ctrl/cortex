@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useEffect, useRef, useState } from 'react';
 import { WORKBENCH_BASE, WORKBENCH_HEADERS, workbenchError, workbenchJson, workbenchQuery, type WorkbenchScope } from '../../lib/workbench';
 import { addressFromInput } from '../../lib/workbenchSurface';
@@ -38,7 +39,7 @@ export function WorkspaceBrowser({ profileId, sessionId, projectId, workspacePat
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const snapshot = await workbenchJson<BrowserStatus>(await fetch(`${endpoint}?${query}`, {
+        const snapshot = await workbenchJson<BrowserStatus>(await coreFetch(`${endpoint}?${query}`, {
           headers: WORKBENCH_HEADERS, signal: abort.signal,
         }), '无法读取浏览器状态');
         if (abort.signal.aborted) return;
@@ -46,7 +47,7 @@ export function WorkspaceBrowser({ profileId, sessionId, projectId, workspacePat
         setConnectionError('');
         if (snapshot.running && !editingAddress.current) setAddress(snapshot.url);
         if (snapshot.running) {
-          const response = await fetch(`${endpoint}/frame?${query}`, {
+          const response = await coreFetch(`${endpoint}/frame?${query}`, {
             headers: WORKBENCH_HEADERS, signal: abort.signal, cache: 'no-store',
           });
           if (response.ok) {
@@ -77,7 +78,7 @@ export function WorkspaceBrowser({ profileId, sessionId, projectId, workspacePat
     setError('');
     setNotice('');
     try {
-      const result = await workbenchJson<BrowserStatus & { screenshot?: string }>(await fetch(endpoint, {
+      const result = await workbenchJson<BrowserStatus & { screenshot?: string }>(await coreFetch(endpoint, {
         method: 'POST', headers: { ...WORKBENCH_HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ profile: profileId, sessionId, projectId, workspacePath, browserTabId, action, ...args }),
       }), '浏览器操作失败');
@@ -219,7 +220,7 @@ export function BrowserCaptures({ profileId, sessionId, projectId, workspacePath
     const load = async () => {
       try {
         const result = await workbenchJson<{ screenshots: string[] }>(
-          await fetch(`${endpoint}/screenshots?${query}`, {
+          await coreFetch(`${endpoint}/screenshots?${query}`, {
             headers: WORKBENCH_HEADERS, signal: signal.signal, cache: 'no-store',
           }), '无法读取浏览器截图',
         );
@@ -241,7 +242,7 @@ export function BrowserCaptures({ profileId, sessionId, projectId, workspacePath
     setError('');
     query.set('id', id);
     try {
-      const response = await fetch(`${endpoint}/screenshot?${query}`, { headers: WORKBENCH_HEADERS });
+      const response = await coreFetch(`${endpoint}/screenshot?${query}`, { headers: WORKBENCH_HEADERS });
       if (!response.ok) throw new Error('截图不可用');
       setSelected(URL.createObjectURL(await response.blob()));
     } catch (reason) { setError(workbenchError(reason)); }

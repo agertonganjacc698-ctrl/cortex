@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import type { SkillConfig } from '../types';
 
 // Cortex agent profile API client.
@@ -92,7 +93,7 @@ async function readJson(response: Response): Promise<any> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${BRIDGE_BASE}${path}`, {
+    response = await coreFetch(`${BRIDGE_BASE}${path}`, {
       cache: 'no-store',
       ...(init || {}),
     });

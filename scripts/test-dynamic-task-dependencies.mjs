@@ -179,7 +179,7 @@ test('multiple and recursively discovered tasks gate direct downstream without a
 test('discovered failure blocks summary and remains bounded', async () => {
   await withRun([task('discover'),task('summary',['discover'])], async ({task:t}) => {
     if(t.id==='discover') return {discoveredTasks:[{title:'fails'}]};
-    if(t.title==='fails') return {error:'synthetic failure'};
+    if(t.title==='fails') return {error:'synthetic failure', effectEvidence: { kind: 'read_only' }};
     return {text:'ok'};
   }, async ({store,run,executor,calls}) => {
     await executor.execute(run.id);
@@ -197,12 +197,21 @@ test('pause and resume preserve dependency and discard interrupted late discover
     if(t.id==='discover') return {discoveredTasks:[{title:'evidence'}]};
     if(t.id==='summary') fs.writeFileSync(path.join(dir,'app.txt'),'COMPLETE');
     return {text:'ok'};
-  }, async ({store,run,executor,calls}) => {
+  }, async ({store,run,executor,calls,dir}) => {
     await executor.execute(run.id);
     const paused=store.getRun(run.id);
     assert.equal(paused.status,'paused');
     assert.ok(!paused.plan.tasks.some(t=>t.title==='late'));
+    // The interrupted fixture returns only in-memory data; verify it wrote no files.
+    assert.deepEqual(fs.readdirSync(dir).filter(name => !['runs.json', 'runs.json.bak'].includes(name)), []);
     store.updateRun(run.id,{status:'running',goal:{...paused.goal,status:'running'}});
+    await executor.execute(run.id);
+    assert.equal(store.getRun(run.id).stopReason.code, 'effect_unknown');
+    assert.deepEqual(calls,['discover']);
+    const held=store.getRun(run.id), task=held.plan.tasks.find(t=>t.id==='discover');
+    assert.ok(store.resolveUnknownEffect(run.id,{taskId:task.id,actionId:task.action.id,attempt:task.action.attempt,
+      planVersion:held.plan.version,goalVersion:held.goal.version || 1,resolution:'not_applied'}));
+    store.updateRun(run.id,{status:'running',goal:{...held.goal,status:'running'}});
     await executor.execute(run.id);
     assert.deepEqual(calls,['discover','discover','evidence','summary']);
     assert.equal(store.getRun(run.id).status,'completed');

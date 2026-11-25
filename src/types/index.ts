@@ -151,6 +151,10 @@ export interface ChatSession {
   goal?: string;
   /** Plan-only mode: tools are blocked except read-only inspection. */
   planMode?: boolean;
+  /** Permission mode explicitly selected for this conversation. */
+  approvalMode?: ApprovalMode;
+  /** Explicit mode selection awaiting application to this particular Goal. */
+  pendingGoalPermission?: { runId: string; mode: ApprovalMode };
   title: string;
   lastUpdated: string;
   lastUpdatedAt?: number;

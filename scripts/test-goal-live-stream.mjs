@@ -6,6 +6,7 @@
  * isolation) against the real `server/cortex-core.mjs` process.
  */
 import assert from 'node:assert/strict';
+import { registerTestCore, testCoreFetch as fetch } from './test-support/core-auth.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -240,7 +241,7 @@ rl.on('line', async (line) => {
       const postSub = (status, note = '') =>
         fetch(process.env.CORTEX_BRIDGE_URL + '/api/subagents/status', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
           body: JSON.stringify({
             id: 'sub-real-1',
             role: 'scout',
@@ -310,6 +311,7 @@ async function main() {
 
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
   const core = spawn(process.execPath, [CORE_PATH], {
     env: {
       ...process.env,
@@ -503,17 +505,40 @@ async function main() {
     const pausedRunRow = (await listPauseRes.json()).runs.find((r) => r.id === pauseRunId);
     assert.equal(pausedRunRow.subagents, undefined, 'Must not attach fake subagents when none were created');
 
+    // The fake slow tool only emits events and waits; it does not execute a shell
+    // or write files. Blind resume and edits must first reject the unknown effect.
+    const blindResume = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}/resume?profile=default`, { method: 'POST' });
+    assert.equal(blindResume.status, 409);
+    const blockedEdit = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}/goal?profile=default`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goalDescription: '正常完成修复（不含慢任务）', resumeAfterEdit: true }),
+    });
+    assert.equal(blockedEdit.status, 409);
+    assert.deepEqual(fs.readdirSync(ws2), ['README.md']);
+    const heldRes = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}?profile=default`);
+    const held = (await heldRes.json()).run;
+    const unresolved = held.plan.tasks.find((task) => task.action?.effect === 'unknown');
+    assert.ok(unresolved, 'interrupted task must remain unknown');
+    const reviewed = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}/effects/review?profile=default`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: 'sess-pause',
+        taskId: unresolved.id, actionId: unresolved.action.id, attempt: unresolved.action.attempt,
+        planVersion: held.plan.version, goalVersion: held.goal.version || 1, resolution: 'not_applied' }),
+    });
+    assert.equal(reviewed.status, 200, await reviewed.text());
+
     // Modify goal text (removing PAUSE_TEST_SLOW) and verify v2 executes cleanly without v1 clobber
     const editRes = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}/goal?profile=default`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         goalDescription: '正常完成修复（不含慢任务）',
-        resumeAfterEdit: true,
+        resumeAfterEdit: false,
         permissionMode: 'smart',
       }),
     });
     assert.equal(editRes.status, 200);
+    const explicitResume = await fetch(`${baseUrl}/api/runs/${encodeURIComponent(pauseRunId)}/resume?profile=default`, { method: 'POST' });
+    assert.equal(explicitResume.status, 200, await explicitResume.text());
     const editDone = await waitUntil(
       () => ssePause.events.find((e) => e.runId === pauseRunId && e.type === 'run_status' && e.status === 'completed'),
       'edited v2 goal completion'

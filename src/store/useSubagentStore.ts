@@ -1,3 +1,4 @@
+import { coreFetch } from '../lib/coreAuth';
 import { create } from 'zustand';
 import { useChatStore } from './useChatStore';
 import { useProfileStore } from './useProfileStore';
@@ -35,7 +36,7 @@ export const useSubagentStore = create<SubagentStore>((set, get) => ({
     if (!sessionId) return;
     try {
       const query = new URLSearchParams({ sessionId, profile: profileId });
-      const res = await fetch(`http://127.0.0.1:8765/api/subagents?${query}`, { cache: 'no-store' });
+      const res = await coreFetch(`http://127.0.0.1:8765/api/subagents?${query}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (epoch === request && sessionId === useChatStore.getState().activeSessionId &&
