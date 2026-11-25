@@ -1,13 +1,13 @@
 # Cortex 项目上下文与交接入口
 
-2026-11-26 · 本轮子窗口执行、总控审计和工程门禁已完成：V01 基线通过，V02–V05 首轮及补证收回，R01/R02 局部修复通过独立复验与 V06 混合回归。代码提交 `6e6550f` 的远端 CI 成功，交付 [私有 PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3)；文档收尾提交的最新检查/合并状态以 PR 为准。下一阶段按 STATE 推进 Bot 与上下文接线，原生候选及用户验收尚未完成。
+2026-11-26 · 最新任务为 [ASSESS-02 清单对照与对齐](tasks/ASSESS-02-checklist-alignment.md)：[执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 与[对照记录](reports/ASSESS-02-checklist-comparison.md) 已保存，文档 review_ready，业务未实施。用户确认同身份不同聊天独立推进、切聊天继续、授权跟具体任务，以及保持既有链路的改造颗粒度；见 PROJECT D015–D017。产品输入仍为已合并 PR #3 的 `36f8b8c`，分支 `codex/production-architecture-assessment` 仅文档变更。控制面 P0 优先，R01/R02 不重复修；原生候选/真实模型/用户整版验收未完成。
 
 ## 接手顺序
 
 1. 读仓库 [AGENTS.md](../../AGENTS.md) 和本文件，遵循当前会话指令。用户已禁用 `superpowes` 系列及底层 `superpowers` 工作流，不加载或引用其执行技能。
 2. 读 [PROJECT.md](PROJECT.md)：稳定需求、已经确认的边界及被替代的旧决定。
 3. 读 [STATE.md](STATE.md)：当前阶段、任务队列、负责人、基线、最新交接。未领取任务不能自行标为运行中。
-4. 读 [HANDOFF.md](HANDOFF.md) 和自己任务卡，只展开任务直接引用的报告、源码及验收项。ENG-GITHUB 已有远端核验，产品队列为 V01–V05，不再从历史 T001 重新开始。
+4. 读 [HANDOFF.md](HANDOFF.md) 和自己任务卡，只展开任务直接引用的报告、源码及验收项。当前优先级看 STATE 与 ASSESS-02 的 F01–F17；ASSESS-01 提供前序证据，不按旧 A/B 编号重复派工。不从历史 T001 或已结束的 V01–V06 重启工作；清单不等于已派发实施。
 5. 核对路径、分支、HEAD、任务涉及文件的内容指纹和既有改动。接管前的旧 `main` 未包含完整源码；完整源码基线已保存到 `codex/github-engineering` 的 `a8c8db7`，后续文档提交沿该分支记录。源码已上传远端 main；新检出须选最新远端提交，不能误用接管前旧 `main`。依赖、生成物和本机资料仍按说明准备。
 6. 回执本轮任务、基线、可写范围和预期产物，再执行。能查到的事实自己核实；只有影响范围且尚未决定的选择才问用户。
 
@@ -19,6 +19,7 @@
 | --- | --- | --- |
 | PROJECT.md | 产品要求与决策，不记录逐日完成率 | 总控；执行者在报告中提出变更 |
 | PLAN-GOAL-AGENT-DELIVERY.md | 架构关系、里程碑、优先级与依赖 | 总控 |
+| PRODUCTION-REMEDIATION-CHECKLIST.md | 生产加固的当前执行切片、原链路保护、验收和回退；实际状态仍在 STATE | 总控 |
 | STATE.md | 当前队列、负责人、任务状态和最新证据入口 | 总控单一写入 |
 | ACCEPTANCE.md | 本版本验收场景与通过条件 | 总控；修改标准须说明原因，不能为通过测试而降低 |
 | tasks/Vxx-*.md | 单项核查范围、输入、步骤、输出及停止条件 | 总控建卡；领取者更新自己的执行记录 |

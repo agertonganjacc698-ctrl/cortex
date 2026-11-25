@@ -1,6 +1,6 @@
 # Cortex 当前接手交接
 
-2026-11-26（Asia/Shanghai）· 第一轮分窗执行和总控审计完成。V01 基线通过，V02–V05 首轮及补证收回；R01/R02 代码工程范围已接受，V06 本地混合 663/663 与代码提交远端 CI 通过。交付 [私有 PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3)，文档最终提交的检查及合并状态以该 PR 为准。负责人、未验项和下一阶段看 [STATE](STATE.md)；本轮不代表整版上线验收完成。
+2026-11-26（Asia/Shanghai）· 最新为 [ASSESS-02](tasks/ASSESS-02-checklist-alignment.md)：用户参考清单已逐项对照，Q1–Q4 范围与颗粒度已确认，[最终执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 和[对照记录](reports/ASSESS-02-checklist-comparison.md) 已保存。文档 review_ready，F01–F17 均未实施/派发。产品输入仍为已合并 PR #3 的 `36f8b8c`，分析分支只改文档，未提交推送。ASSESS-01 的控制面 P0 仍优先，旧 R01/R02 继续有效；本轮不是业务或整版上线验收。
 
 ## 先读与生效边界
 
@@ -30,7 +30,11 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 
 ## 下一步
 
-本轮固定产品提交 `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`，任务分支 `codex/v01-v05-verification`。V01 快照与全部首轮模块报告已收回，总控独占公共上下文与 Git 集成。具体回报和验收规则已写入 STATE；当前旧 worktree `/Users/zy/.claude/jobs/03b6b0a6/tmp/g1-worktree` 仍在 `21ce966`，不是本轮产品输入，不修改或清理。
+用户本轮明确先出清单，不开始业务修改。下一次获分配的实施从 [F01–F17](PRODUCTION-REMEDIATION-CHECKLIST.md) 建窄范围任务卡；旧 A/B 编号只作来源映射，不双重派工。F01/F02/F03 关闭控制面与最小隔离，F04–F07 补保存、损坏、未知效果和真实回答；随后接权威聊天、真实断线恢复、同 Profile 并行、全树预算、Core/Bot 恢复。只加 token 不关闭 P0；并行不能退回全 Profile 串行，局部迁库/池化没有预先批准为技术路线。实际窗口/会话/身份、授权与共享资源边界先读 PROJECT D015–D017。
+
+三只读子代理已结束，总控新增一次 output-gate 纯函数验证，无 Core/模型/原生运行或残留进程。参考清单的“40 字假完成”和“test:runs 未进 CI”等已纠正；新增事实多为静态观察，修复卡须补受控证据。抽样次数/完成率目标仍是待候选卡确认的建议，不能把用户认可范围当成接受全部数字或具体数据库方案。
+
+上一轮 V01–V06 固定产品提交 `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`，任务分支 `codex/v01-v05-verification`。V01 快照与全部首轮模块报告已收回，总控独占公共上下文与 Git 集成。具体回报和验收规则已写入 STATE；旧 worktree `/Users/zy/.claude/jobs/03b6b0a6/tmp/g1-worktree` 的历史输入为 `21ce966`，不是当前产品输入，不修改或清理。
 
 V01 源码基线已经总控独立审计通过，见 [报告](reports/V01-baseline.md) 与 [索引](baselines/v01-2026-11-26.json)；后续窗口从归档各自恢复，不直接共写 `.cache/v01-baseline-20261126/restored`。V02/V03 隔离运行时均已完成；V05 已放行准备，其他修复复用自己的已准备副本，不并发重构建。B12 完整候选尚未签收。
 
@@ -38,7 +42,7 @@ V01 源码基线已经总控独立审计通过，见 [报告](reports/V01-baseli
 
 1. 接手先 `git status`、核对 HEAD、远端和 [PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3) 的最新检查/合并记录，使用包含本轮修复的最新 main；若 PR 尚未合并，先沿其交付分支完成门禁。BRAND-01 的 PR #2 与工程文档 PR #1 属前序交付，不能代替本轮输入。不能推送接管前旧 main，也不强推覆盖。
 2. 不重做已通过的 V01/R01/R02/V06。接手先读 PR #3 最新 CI/合并状态：未合并则完成该门禁；已合并从最新 main 领取下一张最小实施卡。不要只从旧 f6a838a 新建工作树遗漏本轮修复。
-3. V04 原 scratch 夹具缺历史生产者证据，不把失败升级为真实会话丢失，也不扩大跨工作区恢复。M3 后台/补跑按现有任务状态小步接线；V05 装配差异补入口证据后定局部修复。原生候选需新建任务和同版指纹，真实模型/安装操作按具体范围授权。
+3. 先按 ASSESS-01 新证据建立身份/隔离和保守恢复任务，完成前不以旧 M3 排程跳过 P0。后续 M3 后台/补跑按现有任务状态接线；V05 装配差异先验实际影响。V04 原 scratch 夹具仍缺历史生产者证据，不升级为真实会话丢失。原生候选需同版指纹，真实模型/安装操作按具体范围执行。
 4. 工程 Backlog：后续工具链维护时更新发出 Node.js 20 弃用警告的固定 Action SHA；本次 runner 已用 Node.js 24 运行且通过，与应用 Node 26 工具链分开。
 
 ## 输入、产物与回退
@@ -49,6 +53,7 @@ V01 源码基线已经总控独立审计通过，见 [报告](reports/V01-baseli
 - `.cache/github-runtime-ci/`：隔离副本、下载、构建/测试日志、输入清单、排除的 fixture 副本及分支保护请求；原始附件仍在本机 sources，未上传。
 - `/tmp/cortex-brand-01-4DJpwC/`：本次命名调整的隔离核心测试副本与日志；它不是完整桌面候选。旧缓存路径保留，当前构建入口为 `scripts/build-cortex-runtime.mjs`，详见 [来源与入口映射](../RUNTIME-PROVENANCE.md)。
 - `.cache/v01-baseline-20261126/`：本轮固定源码归档/清单；`.cache/v00-audit-20261126/`：总控正反复验、提交清单；`/tmp/cortex-v06-integration-20261126/`：最终混合副本、manifest、663 项日志与前端产物。其他 V/R 临时目录看各自报告，均不进入源码提交。
+- `.cache/assess-01-root-20261126/`：本轮合成 HTTP/SSE 探针；`/tmp/cortex-assess-root-glogg886` 与 `/tmp/cortex-assess-http-root-s3Aysi`：总控独立失败反例和日志。三窗口各自目录见 ASSESS 报告；仅合成数据，无真实凭据，产物保留。原生/浏览器利用链、真实模型效果和跨平台隔离尚未验收。
 - 当前无持续本地测试服务或授权等待进程。云端 CI 的进度看对应 run；不把已结束的执行窗口列为仍运行。
 - 没有清理用户缓存、聊天或旧构建，未停止用户服务、替换安装包或调用真实模型。清理仍需用户另行同意。
 
