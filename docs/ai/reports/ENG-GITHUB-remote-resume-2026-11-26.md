@@ -17,3 +17,9 @@
 私有空仓库创建及读回验证完成；源码尚未上传，远端 Actions、分支保护和产品验收均未执行，也未由用户签收。总控可在再次核对私有状态后连接 origin、按既定范围推送并验证 CI。此前失败的具体根因未确定；本次成功不能证明此前服务或网络故障的原因。
 
 本窗口没有启动持续进程、监听端口或产生临时文件；远端新建仓库是实际副作用。无需回退；如需移除远端仓库须另行明确授权，不影响本地既有内容。未清理缓存、聊天或构建产物。
+
+## 首次推送与授权续办
+
+- 推送前：本地分支 `codex/github-engineering`，HEAD `c8a8d67e13f349d432dc45b0ebb29d5b692ca116`，工作区干净；GitHub 读回 owner 为指定账号、`private=true`，远端分支列表为空。
+- 新增本地 `origin` 指向 `https://github.com/agertonganjacc698-ctrl/cortex.git`。执行 `git push origin c8a8d67e13f349d432dc45b0ebb29d5b692ca116:refs/heads/main`，退出码 1；GitHub 拒绝 OAuth App 创建或更新 `.github/workflows/ci.yml`，原因是缺少 `workflow` scope。未强推、未移除工作流。
+- 已启动 `gh auth refresh -h github.com -s workflow` 标准设备授权流程，终端会话 32318 等待授权；一次性设备码未写入报告。获授权后应核对授权、重新确认远端私有与分支状态，再重试指定提交推送和读回；Actions 尚无可报告的运行结果。
