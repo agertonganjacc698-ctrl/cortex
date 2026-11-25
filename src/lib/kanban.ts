@@ -239,6 +239,7 @@ export interface KanbanTask {
   title: string;
   body: string | null;
   assignee: string | null;
+  execution_scope: { profileId: string; permissionMode: KanbanRunPermissionMode } | null;
   status: KanbanStatus;
   priority: number;
   created_by: string | null;
@@ -326,6 +327,7 @@ export interface CreateKanbanTaskInput {
   title: string;
   body?: string;
   assignee?: string;
+  permissionMode?: KanbanRunPermissionMode;
   priority?: number;
   workspace_kind?: KanbanWorkspaceKind;
   workspace_path?: string;
@@ -668,6 +670,8 @@ export function normalizeKanbanTask(raw: any): KanbanTask {
     title: String(raw?.title || ''),
     body: asString(raw?.body),
     assignee: asString(raw?.assignee),
+    execution_scope: raw?.execution_scope && KANBAN_RUN_PERMISSION_MODES.includes(raw.execution_scope.permissionMode)
+      ? { profileId: String(raw.execution_scope.profileId || ''), permissionMode: raw.execution_scope.permissionMode } : null,
     status: asStatus(raw?.status),
     priority: asFiniteNumber(raw?.priority) ?? 0,
     created_by: asString(raw?.created_by),
@@ -899,6 +903,7 @@ export async function createTask(
   };
   if (input.body !== undefined && input.body !== '') payload.body = input.body;
   if (input.assignee) payload.assignee = input.assignee;
+  if (input.permissionMode) payload.permissionMode = input.permissionMode;
   if (input.priority !== undefined) payload.priority = input.priority;
   if (input.workspace_kind) payload.workspace_kind = input.workspace_kind;
   if (input.workspace_path) payload.workspace_path = input.workspace_path;
@@ -937,6 +942,12 @@ export async function createTask(
   if (!data?.task?.id) {
     throw new KanbanApiError('创建任务失败：服务器未返回任务');
   }
+  return normalizeKanbanTask(data.task);
+}
+
+export async function authorizeTask(profile: string, taskId: string, permissionMode: KanbanRunPermissionMode): Promise<KanbanTask> {
+  const data = await postJson<{ task?: any }>(taskPath(taskId, 'authorize'), { profile, permissionMode });
+  if (!data?.task?.id) throw new KanbanApiError('任务授权失败');
   return normalizeKanbanTask(data.task);
 }
 

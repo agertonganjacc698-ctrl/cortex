@@ -2,7 +2,6 @@ import { coreFetch } from '../lib/coreAuth';
 import { create } from 'zustand';
 import { useChatStore } from './useChatStore';
 import { useProfileStore } from './useProfileStore';
-import { useSettingsStore } from './useSettingsStore';
 import { DEFAULT_PROFILE_ID, withProfileParam } from '../lib/profiles';
 
 /**
@@ -203,12 +202,10 @@ export async function requestGoalRunAction(
   target: GoalRunTarget,
   action: GoalRunAction
 ): Promise<void> {
-  const body =
-    action === 'resume'
-      ? JSON.stringify({
-          permissionMode: useSettingsStore.getState().approvalMode,
-        })
-      : undefined;
+  const session = useChatStore.getState().sessions.find((item) => item.id === target.sessionId);
+  const pending = action === 'resume' && session?.pendingGoalPermission?.runId === target.id
+    ? session.pendingGoalPermission : undefined;
+  const body = pending ? JSON.stringify({ permissionMode: pending.mode, scopeChange: true, sessionId: target.sessionId }) : undefined;
   const response = await coreFetch(runActionUrl(target.id, action, target.profileId), {
     method: 'POST',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -225,6 +222,11 @@ export async function requestGoalRunAction(
       // Non-JSON error body: fall back to the status code.
     }
     throw new Error(detail || `请求失败 (${response.status})`);
+  }
+  if (pending) {
+    useChatStore.setState((state) => ({ sessions: state.sessions.map((item) =>
+      item.id === target.sessionId && item.pendingGoalPermission?.runId === target.id && item.pendingGoalPermission.mode === pending.mode
+        ? { ...item, pendingGoalPermission: undefined, lastUpdatedAt: Date.now() } : item) }));
   }
 }
 
@@ -244,7 +246,6 @@ export async function requestGoalEdit(
       ...(payload.constraints !== undefined
         ? { constraints: payload.constraints }
         : {}),
-      permissionMode: useSettingsStore.getState().approvalMode,
     }),
     cache: 'no-store',
     signal: AbortSignal.timeout(30000),

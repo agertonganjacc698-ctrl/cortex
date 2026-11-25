@@ -54,10 +54,16 @@ export default function (bridge) {
       let sessionMap = {};
       const mapPath = process.env.CORTEX_SESSION_MAP;
       try {
-        if (mapPath && fs.existsSync(mapPath)) {
-          sessionMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+        if (mapPath) {
+          const parsed = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid session map');
+          sessionMap = parsed;
         }
-      } catch {}
+      } catch (error) {
+        if (error.code !== 'ENOENT') {
+          return { content: [{ type: 'text', text: '会话映射读取失败，请检查恢复副本。' }], isError: true };
+        }
+      }
 
       const readBrief = (id) => {
         const file = sessionMap[id];

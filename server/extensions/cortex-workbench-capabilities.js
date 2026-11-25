@@ -73,12 +73,11 @@ function evidenceSignal(signal) {
 }
 
 export default function registerCapabilities(engine) {
-  const token = process.env.CORTEX_CAPABILITY_TOKEN;
   const endpoint = process.env.CORTEX_CAPABILITY_URL;
-  if (!token || !endpoint || process.env.CORTEX_SUBAGENT === '1' || process.env.CORTEX_HANDOFF_CHILD === '1') return;
+  if (!endpoint || process.env.CORTEX_SUBAGENT === '1' || process.env.CORTEX_HANDOFF_CHILD === '1') return;
   const kind = process.env.CORTEX_CAPABILITY_KIND;
 
-  async function request(tool, params, signal) {
+  async function request(tool, params, signal, token = process.env.CORTEX_CAPABILITY_TOKEN || '') {
     const response = await fetch(endpoint, {
       method: 'POST',
       signal,
@@ -93,24 +92,25 @@ export default function registerCapabilities(engine) {
   // Internal observation requests are deliberately not engine.registerTool calls,
   // so the model can never invoke them. They share the turn-scoped lease.
   const observeWrites = !kind;
-  const pendingObservations = new Set();
+  const pendingObservations = new Map();
   if (observeWrites && typeof engine.on === 'function') {
     engine.on('tool_call', async (event, ctx) => {
       try {
         const id = toolCallId(event);
         const paths = observationPaths(event);
         if (!id || !paths.length) return;
+        const token = process.env.CORTEX_CAPABILITY_TOKEN || '';
         // Awaited by the engine, so the before snapshot is stored before the actual
         // file operation runs. Failures only disable this observation.
         const result = await request(
           'file_evidence',
           { action: 'before', toolCallId: id, paths, toolName: String(event?.toolName || '') },
-          evidenceSignal(ctx?.signal)
+          evidenceSignal(ctx?.signal), token
         );
         if (result?.details?.observed > 0) {
-          pendingObservations.add(id);
+          pendingObservations.set(id, token);
           if (pendingObservations.size > MAX_PENDING_OBSERVATIONS) {
-            const oldest = pendingObservations.values().next().value;
+            const oldest = pendingObservations.keys().next().value;
             pendingObservations.delete(oldest);
           }
         }
@@ -121,13 +121,14 @@ export default function registerCapabilities(engine) {
     engine.on('tool_result', async (event, ctx) => {
       const id = toolCallId(event);
       if (!id || !pendingObservations.has(id)) return;
+      const token = pendingObservations.get(id);
       pendingObservations.delete(id);
       try {
         const action = failedToolResult(event) ? 'abort' : 'after';
         await request(
           'file_evidence',
           { action, toolCallId: id, isError: action === 'abort' },
-          evidenceSignal(ctx?.signal)
+          evidenceSignal(ctx?.signal), token
         );
       } catch {
         // Incomplete evidence is omitted at finalize; actual work is unaffected.

@@ -1,0 +1,27 @@
+# F02-S 任务范围授权实施交接
+
+2026-11-26（Asia/Shanghai）· 执行者 f01_server / GPT-6.1 Terra High。来源 `tasks/F02-task-scoped-authority.md` 及 `reports/F02-scope-inventory.md`。实施快照交总控独立审计；定向测试通过不等于全量集成通过、原生候选通过或用户接受。F03 真正工具进程隔离仍单独实施。
+
+## 输入与写入
+
+- 基线 `73af954ca7902193825c1b9c207d1c49c485560d`；共享工作区另有 F05/F06/F07 和总控未提交修改，未切分支、提交或推送。混合快照最终 `server/cortex-core.mjs` SHA-256 `91f062288507ac8a183f4c5e1d15e7622f4753fbd1ed875ca9df28119a34bd66`，`server/kanban-store.mjs` `994a42bd5509c291b390dbb518784e713f4f5567d24a8cee8261cc72a9d40597`，`server/workbench-capabilities.mjs` `6fa2b71c5d1e2d931c045198fe26a254087dc56299dcc28bc609f0e444d83dd7`。
+- runtime RPC mode/types SHA-256 分别 `ddcd2d986507ac674f805adad1fd25f62c35f47b8214d10ec2d95aa2b1efe030` / `fc6cd83a6628cb05f2158d949dd3932b0ec1c9efbb85b7d97f50347385113f34`；pinned `scripts/cortex-runtime/engine.patch` 为 `93b73e652498cd10c84beb8a012f2717c2e700701d4c633e6d587c0795447fa4`，`lock.json` 与 `context-lock.json` 同步。Profile settings / capability / browser / subagent 扩展 SHA-256 分别 `bd9a8f5d64d96ad8dac488750bc5604b94c1d450b24dd118b76966d0c0074e92`、`336a0f3f53a7156b8652178baef2811842c401227656c7219bbeea5a0b647ac4`、`3b75c7dba1829aab303df3e3da75ca885a8634238c0610e677c1e6e59aaaeb79`、`9cc0e9322f9e9e1991d623e696a58810fc70166a225d7bda22f12f7ac51fc940`。
+- 本窗口修改 Core/授权相关扩展、Kanban store、runtime RPC 及 pinned patch/locks、`src/types/index.ts`、`src/lib/{cortexEngine,kanban}.ts`、`src/store/{useGoalRunStore,useKanbanStore}.ts`、`src/components/chat/{FloatingInput,RunPanel}.tsx`、`src/components/kanban/KanbanCardDrawer.tsx`；新增五份 F02 定向测试；为 schema v4 更新 `scripts/test-kanban.mjs` / `test-kanban-goal.mjs` 的版本断言、为子代理快照补 `test-f01-subagent-auth.mjs` 断言。未写 useChatStore/chatPersistence；其他窗口的文件和 Core 独立段保留。总控要求的 F06 verifier 回调仅在 Core 透传 `beforeCommand/onCommandResult`，实现本身属于 F06。
+
+## 改动与实际行为
+
+- 交互复用 engine 时，Core 为每个 turn 签发独立 capability/internal/browser token，旧 token、子 token 随完成、取消、新 turn、超时或 Core 换代失效。私有 `cortex_set_turn_scope` RPC 在 idle 校验并设置授权、严格校验边界，Core 等匹配 ACK 才发 prompt；scope 包含 Profile/session/run/cwd、允许动作、策略快照和期限。活动消息仅可延长同一有效 scope；没有 token 经普通 prompt/URL 传送。能力扩展的文件观察 before/after 固定原始 token，避免跨轮回调换身份。Goal step 绑定现有 taskId/attempt/actionId，并核对权威 Run 当前状态；请求自报字段只核对。
+- Profile 设置扩展固定每 turn 初始 boundary 并在每次工具调用与当前上限取交集；Goal 初创/Plan 显式批准和指定任务的显式权限变更记录 boundary/revision，普通恢复/编辑不更新。历史 Run 缺快照以只读 overlay 承接；用户对该目标明确变更后可建立当前快照。Kanban Goal 同时保留卡片与 Run 两个上限。关键 approval/profile-settings/security/guardrails/subagent 扩展在工具型进程启动前按可信来源修复或核验，不能修复或路径不可信时不派发；无工具 stateless 进程不强加该检查。
+- 聊天权限选择只作用目标聊天与该连接；`updateApprovalMode` 不再把聊天选择写到全局默认。普通 Goal 编辑/恢复不发送全局权限；显式变更必须包含目标 session、run 路由及 `scopeChange:true`，错误 session 拒绝。审批扩展缺失 scoped mode 使用 ask，不再从全局 full 或 `CORTEX_RUN_APPROVED` / subagent 标志绕过；原 Plan 只读优先。Subagent 捕获父 turn 的边界并使用独立窄租约。
+- Kanban v4 对旧 SQLite 加性新增 `execution_scope`，新卡创建时按被分配 Profile 捕获权限和边界；旧卡或已换 assignee 的卡无有效 scope 时暂停为 needs_input，不 spawn。现有卡片详情新增单卡授权，必须明确选择权限后再解除阻塞；新卡仍自动执行其已捕获的授权模式。review/requestChanges 导致 assignee 改变时清除旧 scope，切回也不会复活。ask 因后台无交互审批通道而不派发。未新建权限平台。
+
+## 验证与限制
+
+- `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-f02-approval-boundary.mjs scripts/test-f02-goal-permission-ui.mjs scripts/test-f02-kanban-authority.mjs scripts/test-f02-profile-ceiling.mjs scripts/test-f02-turn-authority.mjs`：退出 0，12/12，日志 `/tmp/cortex-f02-final-tests.log`。含真实 Core + 合成 engine 的同进程 A→B 令牌及子令牌拒绝、正确 ACK 前不发 prompt、目标 session 绑定、全局 default 不被聊天修改、即时收紧/不因放宽升级、旧卡不 spawn/授权后继续，以及 v3 DB 数据/链接/历史保留。真实 profile-settings extension 事件覆盖旧 turn 只读不被放宽、新 turn 显式范围与两个上限交集。该组不是付费模型/原生验收。
+- `node --test scripts/test-kanban.mjs scripts/test-kanban-goal.mjs scripts/test-kanban-goal-flow.mjs`：退出 0，52/52，日志 `/tmp/cortex-f02-kanban-regression.log`。首次按旧 v3 断言出现 50/52，按新增 schema v4 更新预期且保留验证后通过。独立合成 Kanban 测试首次 fake engine marker 在 minimalEnv 中缺失而失败；改用合成固定文件路径后通过，未去除行为断言。
+- `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-model-surface.mjs scripts/test-f01-subagent-auth.mjs scripts/test-subagent-policy.mjs`：31/31，日志 `/tmp/cortex-f02-security-surface.log`；Profile 隔离/安全策略 29/29，日志 `/tmp/cortex-f02-policy-regression.log`。二者早于少量后续 Core 整合，最终整版以总控重验为准。`pnpm exec tsc --noEmit --pretty false` 与 `pnpm exec vite build --outDir /tmp/cortex-f02-ui-build` 退出 0；大型 chunk 提示保留。
+- `node scripts/build-cortex-runtime.mjs --source-archive /tmp/cortex-f02-runtime-input/pi.tar.gz --catalog-archive .cache/github-runtime-ci/catalog.tgz --out-dir /tmp/cortex-f02-runtime-verified --keep` 退出 0，日志 `/tmp/cortex-f02-runtime-verified.log`；合成 HOME 对真实构建的 RPC 测到正确 ACK（仅 turnId）和畸形 boundary 拒绝。桌面 runtime 用隔离 `/tmp/cortex-f02-desktop-check/runtime` `npm run build:offline` 通过，日志 `/tmp/cortex-f02-desktop-final-build.log`；`prepare-app-resources --runtime-root ... --out /tmp/cortex-f02-desktop-stage-final2 --arch arm64` 和 `--check` 通过，stage 57 Core、16 扩展、84 engine 文件、Node 26 arm64，凭据与缓存扫描无命中。未替换安装 App。
+- 中途一次将补丁改为零上下文，Git 默认 apply 把新增代码放到文件末尾，构建 TS1128/TS1109 失败，日志 `/tmp/cortex-f02-runtime-build.log`；已恢复带上下文补丁并重新构建成功。`git diff --check` 对补丁文件内的统一 diff 上下文行报告空白（补丁格式必需的前缀）；源码文件单独检查无此警告，未放宽 CI。
+- `node --test scripts/test-goal-run-duty-delegation.mjs` 在 F02/F06 并行混合快照出现 1 pass/1 fail：pause 后旧断言期待直接 resume，当前 F06 未知效果语义返回 409；未删除断言，由 F06 和总控判定并复验。总控完整 `verify:core`、F01 原链路回归及 F06 结果以同版最终报告为准。真实桌面、真实模型、完整端到端切窗口和长期运行场景尚未验证，F03 的 OS 隔离不能由 token 测试替代。
+
+本窗口测试进程均已退出；其他窗口的运行状态由总控记录。`/tmp/cortex-f02-*` 为本窗口合成输入/日志/构建/资源产物，保留未清理。下一步总控核对最终混合 SHA、运行完整回归并审计；F03 可按分配窄范围接手 Core/runtime，不应把本报告或定向通过直接升级为用户接受。回退只针对 F02 的逐文件/逐段变更及新测试，保留 F05/F06/F07 的重叠源码段和既有数据。

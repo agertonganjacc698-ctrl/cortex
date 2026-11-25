@@ -20,6 +20,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -95,6 +96,7 @@ import { createInterface } from 'node:readline';
 
 const traceLog = process.env.CORTEX_TEST_TRACE_LOG || '';
 const send = (obj) => console.log(JSON.stringify(obj));
+${FAKE_TURN_SCOPE_HANDLER}
 
 function appendTrace(entry) {
   if (!traceLog) return;
@@ -125,6 +127,7 @@ for await (const raw of stdin) {
     send({ id: msg.id, type: 'response', success: true, data: { sessionFile: null } });
     continue;
   }
+  if (acceptTurnScope(msg, send)) continue;
   if (msg.type !== 'prompt') continue;
   const prompt = String(msg.message || '');
   const snapshotIdx = process.argv.indexOf('--append-system-prompt');

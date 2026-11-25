@@ -2,8 +2,15 @@
 
 # Cortex 当前接手交接
 
-2026-11-26 最新执行授权：用户要求按清单开始第一阶段，从 [F01](tasks/F01-control-plane-auth.md) 按依赖分工实施，由总控审计验收。当前分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划基线本地提交 `7d74051`。执行看 STATE 与 F01 卡；以下 ASSESS 记录是已完成的前序规划，不能把“仅出清单”当成当前限制。
-2026-11-26（Asia/Shanghai）· 最新为 [ASSESS-02](tasks/ASSESS-02-checklist-alignment.md)：用户参考清单已逐项对照，Q1–Q4 范围与颗粒度已确认，[最终执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 和[对照记录](reports/ASSESS-02-checklist-comparison.md) 已保存。文档 review_ready，F01–F17 均未实施/派发。产品输入仍为已合并 PR #3 的 `36f8b8c`，分析分支只改文档，未提交推送。ASSESS-01 的控制面 P0 仍优先，旧 R01/R02 继续有效；本轮不是业务或整版上线验收。
+2026-11-26（Asia/Shanghai）当前：按用户授权实施 F01–F07，第一阶段未完成。分支 `codex/phase1-production-hardening`，产品 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385` 已本地提交；分支未推送。F02/F05/F06/F07 集成源码和测试未提交，F03 正在接真实进程隔离；保护全部混合工作区，不能用 HEAD 覆盖。详见 [STATE](STATE.md)、[总控审计](reports/PHASE1-control-review.md) 和各 F 项卡。
+
+- F02 已冻结交 F03 必要 Core/runtime 段，实施报告与隔离 stage final2 已保存；原生未验。F03 的开发者为 f01_client，f01_server 仅只读协查执行入口。
+- F04 已工程接受；F05/F07 总控独立复验后接受代码工程范围，尚非候选/用户接受。
+- F06 总控复现重规划绕过并退回补修，随后全量回归又发现 conversational resume 错回200，均已补窄守卫。首轮733项714通过19失败的日志保留；F16已分组修正旧测试契约，最终全套仍需重跑。
+- 最新新增定向测试须纳入 verify-core；总控负责共享文件/Git。执行者不修改不属自己的源码段或清理测试产物。
+- 无真实模型/付费CLI、用户数据/凭据读取、已安装App替换或清理。F01原生/CSP、F03完整执行链、同版最终候选仍未验；不要把工程测试当发布签收。
+
+以下为前序规划与交付追溯，历史“仅文档”不是当前授权。
 
 ## 先读与生效边界
 

@@ -265,6 +265,15 @@ test('Cases 7, 8, 9 & 10: Pause prevents dispatch, resume from checkpoint, resta
     assert.equal(paused.lastCheckpoint?.taskId, 's1');
     assert.equal(paused.plan.tasks.find((t) => t.id === 's2').needsRecheck, true);
 
+    // The fake s2 has no side effects; verify no artifact exists before reconciliation.
+    assert.equal(fs.existsSync(path.join(tmpDir, 'app.txt')), false);
+    store.updateRun(run.id, { status: 'running', goal: { ...paused.goal, status: 'running' } });
+    await executor.execute(run.id);
+    assert.equal(store.getRun(run.id).stopReason.code, 'effect_unknown');
+    assert.deepEqual(dispatched, ['s1', 's2']);
+    const held = store.getRun(run.id), task = held.plan.tasks.find(t => t.id === 's2');
+    assert.ok(store.resolveUnknownEffect(run.id, { taskId: task.id, actionId: task.action.id,
+      attempt: task.action.attempt, planVersion: held.plan.version, goalVersion: held.goal.version || 1, resolution: 'not_applied' }));
     // Case 8: Resume continues strictly from checkpoint (s1 is NEVER re-run; only s2 -> s3)
     store.updateRun(run.id, { status: 'running', goal: { ...paused.goal, status: 'running' } });
     await executor.execute(run.id);
@@ -288,7 +297,8 @@ test('Cases 7, 8, 9 & 10: Pause prevents dispatch, resume from checkpoint, resta
     assert.equal(recoveredCount, 1);
     const recovered = reopenedStore.getRun(crashRun.id);
     assert.equal(recovered.status, 'paused');
-    assert.equal(recovered.plan.tasks[0].status, 'pending');
+    assert.equal(recovered.plan.tasks[0].status, 'failed');
+    assert.equal(recovered.plan.tasks[0].action.effect, 'unknown');
     assert.equal(recovered.plan.tasks[0].needsRecheck, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -311,7 +321,7 @@ test('Cases 11 & 12: Consecutive failures stop execution; modifying Goal re-eval
       defaultWorkspacePath: tmpDir,
       runTask: async () => {
         attempts += 1;
-        return { error: 'ECONNREFUSED upstream' };
+        return { error: 'ECONNREFUSED upstream', effectEvidence: { kind: 'not_dispatched' } };
       },
       verify: async () => ({ status: 'passed', checks: [] }),
     });

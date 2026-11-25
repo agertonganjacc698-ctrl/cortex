@@ -145,13 +145,19 @@ async function runTool(env, toolName, confirmResult = true, input = {}) {
   });
 }
 
-test('legacy approved-run bypass is intact when plan mode is inactive', async () => {
+test('approved flag cannot bypass ask-mode task authorization', async () => {
   const { result, ctx } = await runTool(
     { CORTEX_RUN_APPROVED: '1', CORTEX_RUN_APPROVAL_MODE: 'ask' },
     'bash',
     false,
     { command: 'echo hi' }
   );
+  assert.equal(result?.block, true);
+  assert.equal(ctx.calls.confirm, 1);
+});
+
+test('explicit full-mode task authorization allows the normal tool', async () => {
+  const { result, ctx } = await runTool({ CORTEX_RUN_APPROVAL_MODE: 'full' }, 'bash', false, { command: 'echo hi' });
   assert.equal(result, undefined);
   assert.equal(ctx.calls.confirm, 0);
 });
@@ -181,7 +187,7 @@ test('empty CORTEX_PLAN_MODE_FILE disables plan gating', async () => {
   assert.equal(ctx.calls.confirm, 0);
 });
 
-test('plan mode allows read-only tools with an approved run', async () => {
+test('plan mode allows read-only tools under a task-scoped full authorization', async () => {
   const readOnlyTools = [
     'read',
     'grep',
@@ -197,14 +203,14 @@ test('plan mode allows read-only tools with an approved run', async () => {
     const { result, ctx } = await runTool(
       {
         CORTEX_RUN_APPROVED: '1',
-        CORTEX_RUN_APPROVAL_MODE: 'ask',
+        CORTEX_RUN_APPROVAL_MODE: 'full',
         CORTEX_PLAN_MODE_FILE: PLAN_FLAG_PATH,
       },
       toolName,
       false
     );
     assert.equal(result, undefined, `${toolName} should be allowed by plan mode`);
-    assert.equal(ctx.calls.confirm, 0, `${toolName} should be bypassed by CORTEX_RUN_APPROVED`);
+    assert.equal(ctx.calls.confirm, 0, `${toolName} should be allowed by task-scoped full mode`);
   }
 });
 

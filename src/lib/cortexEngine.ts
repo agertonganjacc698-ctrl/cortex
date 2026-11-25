@@ -1171,13 +1171,14 @@ export class CortexEngineClient {
     // bind this socket to the wrong profile.
     const profileId =
       useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
-    const { models, approvalMode, projectMemoryEnabled, autoThinking } = useSettingsStore.getState();
+    const { models, approvalMode: defaultApprovalMode, projectMemoryEnabled, autoThinking } = useSettingsStore.getState();
     const activeModel =
       model ||
       models.find((item) => item.isDefault && item.enabled && item.isConfigured) ||
       models.find((item) => item.isConfigured && item.enabled);
     if (!activeModel) return;
     const sessionId = useChatStore.getState().activeSessionId || 'default';
+    const approvalMode = useChatStore.getState().sessions.find((item) => item.id === sessionId)?.approvalMode || defaultApprovalMode;
     const workspacePath = getActiveWorkspacePath();
     const projectId = getActiveProjectId();
     try {
@@ -1212,11 +1213,10 @@ export class CortexEngineClient {
     } catch {}
   }
 
-  setApprovalMode(mode: string) {
-    for (const conn of this.connections.values()) {
-      if (conn.ws.readyState === WebSocket.OPEN) {
-        conn.ws.send(JSON.stringify({ type: 'set_approval_mode', mode }));
-      }
+  setApprovalMode(mode: string, sessionId: string | null) {
+    const conn = sessionId ? this.connections.get(sessionId) : undefined;
+    if (conn?.ws.readyState === WebSocket.OPEN) {
+      conn.ws.send(JSON.stringify({ type: 'set_approval_mode', mode }));
     }
   }
 
@@ -1333,7 +1333,7 @@ export class CortexEngineClient {
         ...(mode === 'goal'
           ? {
               autoStart: true,
-              permissionMode: useSettingsStore.getState().approvalMode,
+              permissionMode: useChatStore.getState().sessions.find((item) => item.id === (sessionId || useChatStore.getState().activeSessionId))?.approvalMode || useSettingsStore.getState().approvalMode,
             }
           : {}),
         model: activeModel
@@ -1516,7 +1516,8 @@ export class CortexEngineClient {
     const planMode = Boolean(initialSession?.planMode);
 
     const { setSessionStreaming, setSessionAbortController } = useChatStore.getState();
-    const { models, approvalMode, cavemanMode, projectMemoryEnabled, autoThinking } = useSettingsStore.getState();
+    const { models, approvalMode: defaultApprovalMode, cavemanMode, projectMemoryEnabled, autoThinking } = useSettingsStore.getState();
+    const approvalMode = initialSession?.approvalMode || defaultApprovalMode;
     const activeModel =
       models.find((m) => m.isDefault && m.enabled && m.isConfigured) ||
       models.find((m) => m.isConfigured && m.enabled) ||

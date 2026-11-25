@@ -1,10 +1,10 @@
 # Cortex 当前工程状态
 
-2026-11-26（Asia/Shanghai）· 总控维护。当前用户授权：以 GPT-6.1 Terra High 子窗口分批执行 V01–V05，向总控回报，由总控审计、按证据验收并组织最小修复；不做大重构。`superpowes/superpowers` 禁用。
+2026-11-26（Asia/Shanghai）· 总控维护。当前用户授权：从 F01 开始，以 GPT-6.1 Terra High 子窗口按依赖执行第一阶段 F01–F07，由总控审计、验收与交接；保留原链路，不做大重构。`superpowes/superpowers` 禁用。
 
 ## 当前结论
 
-- **当前已进入第一阶段实施。** 用户明确授权从 [F01](tasks/F01-control-plane-auth.md) 开始，按依赖派给 GPT-6.1 Terra High，由总控审计验收。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划内容已本地提交 `7d74051`；未推送。F01 代码工程范围已由总控接受，最终核心 708/708；原生候选/用户验收未通过；F02/F04 已完成只读盘点，固定 F01 提交后进入最小实施；F03 待依赖，F04–F07 按不重叠范围另卡。之前“本轮只出清单”是历史阶段，不再阻止当前授权实施。
+- **当前已进入第一阶段实施。** 用户明确授权从 [F01](tasks/F01-control-plane-auth.md) 开始，按依赖派给 GPT-6.1 Terra High，由总控审计验收。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划基线 `7d74051`，F01 工程提交 `73af954`；未推送。F01 代码工程范围已由总控接受，最终核心 708/708；原生候选/用户验收未通过；F02/F04 已完成只读盘点并获总控放行最小实施；F03 待依赖，F04–F07 按不重叠范围另卡。之前“本轮只出清单”是历史阶段，不再阻止当前授权实施。
 - 最新 [ASSESS-02 参考清单对照与颗粒度对齐](tasks/ASSESS-02-checklist-alignment.md) 已形成 [F01–F17 改造执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 和[逐项对照](reports/ASSESS-02-checklist-comparison.md)，文档 `review_ready`，业务 `not_started`。用户 Q1–Q4 已确认保留原链路、同身份多聊天独立推进、切聊天继续、授权跟具体任务；已记 PROJECT D015–D017。该项“仅清单”属于前序任务记录，本轮新授权已开始 F01 实施。新增量化评测建议、局部迁库/池化方案均不能视为已接受决定。
 - 前序 [ASSESS-01 生产级评估](tasks/ASSESS-01-production.md) 为 `review_ready / proposed`：[综合方案](PRODUCTION-ARCHITECTURE-ASSESSMENT.md)、[总控证据](reports/ASSESS-01-control-audit.md)、[官方来源](reports/ASSESS-01-sources.md) 已保存。产品输入为已合并 PR #3 的 `36f8b8c`，分支 `codex/production-architecture-assessment`。三个 GPT-6.1 Terra High 窗口完成分项核查，总控独立复验关键反例；仅有文档与合成探针，没有业务改造、提交或推送。新目标方案不自动覆盖既有产品决定。
 - **本轮新增发布阻塞 ASSESS P0-01：本机控制面认证不完整。** 合成密钥经未鉴权 localhost 来源读取已复现，普通公网 Origin 对照被拒；未读取真实凭据。整步不确定效果重试、损坏存储覆盖、预算计量、Core 换代事件和同会话覆盖有受控证据。必须优先关闭身份/凭据/最小执行隔离边界，再推进原 M3/M4；本轮没有把原生、模型或跨平台验收记为通过。
@@ -28,8 +28,12 @@
 | 任务 | 状态 | 负责人/窗口 | 依赖 | 本轮实际进展 / 下一步 |
 | --- | --- | --- | --- | --- |
 | [F01 管理接口认证](tasks/F01-control-plane-auth.md) | `accepted`（代码工程）；原生待验 | 总控；f01_server / f01_client / f01_tests，GPT-6.1 Terra High | 7d74051 规划与 36f8b8c 产品 | [总控独立门禁](reports/F01-control-review.md)：核心 708/708、前端/Rust 检查通过；真实浏览器/原生未验，不作发布验收。F01 不代替 F02/F03。 |
-| [F02 任务范围授权](tasks/F02-task-scoped-authority.md) | `in_progress`（只读盘点） | 总控；f01_server / GPT-6.1 Terra High | F01 冻结契约，实施待门禁 | 先列身份/审批入口与最小修改段，不与 F01 回归重叠改 Core。 |
-| [F04 保存失败可见](tasks/F04-chat-save-failure.md) | `in_progress`（只读盘点） | 总控；f01_client / GPT-6.1 Terra High | F01 客户端接线 | 先查双保存通道、pending 与最小 UI，F01 门禁固定后实施。 |
+| [F02 任务范围授权](tasks/F02-task-scoped-authority.md) | `accepted`（代码工程）；原生待验 | 总控；f01_server / GPT-6.1 Terra High | F01 | 定向12/12、Kanban52/52、runtime/前端/stage通过；总控混合760/760。[实施报告](reports/F02-implementation.md)、[总控记录](reports/PHASE1-control-review.md)。Core/runtime已移交F03。 |
+| [F04 保存失败可见](tasks/F04-chat-save-failure.md) | `accepted`（代码工程）；原生待验 | 总控；f01_client / GPT-6.1 Terra High | F01 客户端接线 | [总控审计](reports/F04-control-review.md)：26/26 定向与相关回归；保留待保存内容/删除意图，Profile 同 envelope 隔离，8秒请求超时与真实确认。原生 UI/剪贴板未验；F08 CAS另项。 |
+| [F06 未知效果不重放](tasks/F06-uncertain-effect-retry.md) | `accepted`（代码工程）；原生待验 | 总控；f06_retry / GPT-6.1 Terra High | F01 + F02身份 | 状态/核对API/UI已接；总控replan旁路和恢复接口误报已修。定向45/45、旧五组22/22、总控独立9/9与完整760/760；无真实模型/原生验收。 |
+| [F05 损坏状态保护](tasks/F05-storage-corruption.md) | `accepted`（代码工程）；候选待验 | 总控；f05_storage / GPT-6.1 Terra High | 73af954 + F06 状态字段 | helper、runs/conversations/Bot/session-map接线完成；总控9/9，见[总控记录](reports/PHASE1-control-review.md)。旧Bot兼容假设/原生/实际断电另列，未称发布通过。 |
+| [F03 工具进程隔离](tasks/F03-tool-process-boundary.md) | `in_progress`（分片实施） | 总控；f01_client；f01_server只读协查 / GPT-6.1 Terra High | F02已移交 | 合成macOS deny-default/helper通过部分真实正反例，symlink新文件越界已补；生产runtime/file/MCP/CLI接线未完成，不关闭P0。 |
+| [F07 真实失败输出](tasks/F07-truthful-output.md) | `accepted`（代码工程）；候选待验 | 总控；f05_storage / GPT-6.1 Terra High | Core不重叠输出段 | 取消清空/隐藏补催，六类Core假引擎正反例由总控复验；真实模型/原生未验。 |
 | [ASSESS-02 对照与执行清单](tasks/ASSESS-02-checklist-alignment.md) | `review_ready` | 总控；三个只读 GPT-6.1 Terra High 子代理 | ASSESS-01、参考清单、Q1–Q4 | 逐项对照、遗漏补充和 17 项执行清单已写；业务未实施，后续另建 F 项窄范围卡。用户确认的是范围与颗粒度，不是代码已验收。 |
 | [ASSESS-01 生产级评估](tasks/ASSESS-01-production.md) | `review_ready` | 总控；A11/A12/A13 为 GPT-6.1 Terra High | 已合并 PR #3 / 36f8b8c | 四阶段综合方案、三个分项报告与总控复验已完成；设计为 proposed，原生/真实模型未验。A1/A2a/A2b/A3 为建议下一批，尚未启动业务修改。 |
 | [R01 Goal 弱验收假完成](tasks/R01-goal-verification.md) | `accepted` | 总控验收；原 6.1 Terra High 窗口 `01a213d3-1d4e-7921-9ba4-e441fa8d4ad9` | V02/总控 P0-01 复现 | 2026-11-26 接受局部代码修复：弱验收、当前版本/快照确认及正反例通过；测试误报已纠正并纳入 663 项混合回归和代码提交远端 CI。原生/用户另验。 |

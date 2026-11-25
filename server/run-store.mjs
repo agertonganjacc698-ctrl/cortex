@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { readJsonState, writeJsonState } from './json-state-io.mjs';
 import path from 'node:path';
 import {
   normalizeCriteria,
@@ -607,6 +607,10 @@ export function mergePlanTasks(existingTasks, rawTasks, prompt) {
   if (!Array.isArray(rawTasks) || rawTasks.length === 0) {
     return existing.length > 0 ? existing : fallbackTasks(prompt);
   }
+  // An edited or removed in-flight action must not erase an unresolved effect.
+  if (existing.some((task) => task.status === 'running' || task.action?.effect === 'unknown')) {
+    throw new Error('存在执行结果待核对的步骤；请先核对后再修改计划。');
+  }
   const raw = rawTasks.slice(0, 12);
   const usedIds = new Set();
   const prepared = raw.map((item, index) => {
@@ -877,20 +881,14 @@ export function createRunRecord(input = {}) {
 export function createRunStore(baseDir) {
   const runsPath = path.join(baseDir, 'runs.json');
 
+  const validateRuns = (data) => data !== null && typeof data === 'object' && !Array.isArray(data) && Array.isArray(data.runs);
+
   function loadRuns() {
-    try {
-      const data = JSON.parse(fs.readFileSync(runsPath, 'utf8'));
-      return { runs: Array.isArray(data.runs) ? data.runs : [] };
-    } catch {
-      return { runs: [] };
-    }
+    return readJsonState(runsPath, { validate: validateRuns, initial: () => ({ runs: [] }) });
   }
 
   function saveRuns(data) {
-    fs.mkdirSync(baseDir, { recursive: true });
-    const tmp = `${runsPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmp, runsPath);
+    writeJsonState(runsPath, data, { validate: validateRuns });
   }
 
   function getRun(id) {
@@ -1119,6 +1117,58 @@ export function createRunStore(baseDir) {
     return { ok: true, run: data.runs[index], added, skipped };
   }
 
+  // Called only after an explicit user reconciliation, never by model output.
+  function resolveUnknownEffect(runId, input = {}) {
+    if (!['completed', 'not_applied', 'uncertain'].includes(input.resolution)) return null;
+    const run = getRun(runId);
+    if (!run || !['paused', 'blocked', 'pending_approval'].includes(run.status)) return null;
+    const matchesScope = (current) =>
+      (input.profileId === undefined || String(current.profileId || 'default') === input.profileId) &&
+      (input.sessionId === undefined || String(current.sessionId || '') === input.sessionId);
+    if (!matchesScope(run)) return null;
+    if (input.criterionId) {
+      const action = (run.verificationActions || []).find((item) => item.id === input.actionId &&
+        item.criterionId === input.criterionId && item.effect === 'unknown' &&
+        Number(item.attempt) === Number(input.attempt));
+      if (!action || Number(run.plan?.version || 1) !== Number(input.planVersion) ||
+          Number(run.goal?.version || 1) !== Number(input.goalVersion)) return null;
+      if (input.resolution === 'uncertain') return run;
+      const actions = run.verificationActions.map((item) => item.id !== action.id ? item : {
+        ...item, effect: input.resolution === 'not_applied' ? 'confirmed_not_applied' : 'confirmed_completed',
+        reconciledAt: iso(), ...(input.resolution === 'completed' ? { check: {
+          id: item.criterionId, description: '命令执行后人工验收', type: 'manual', status: 'manual',
+          expected: '人工确认验收结果', actual: '用户确认命令已执行；验收结果需人工确认。',
+        } } : {}),
+      });
+      return updateRunIf(runId, (current) => matchesScope(current) && ['paused', 'blocked', 'pending_approval'].includes(current.status) &&
+        Number(current.plan?.version || 1) === Number(input.planVersion) &&
+        Number(current.goal?.version || 1) === Number(input.goalVersion) &&
+        (current.verificationActions || []).some((item) => item.id === action.id && item.effect === 'unknown' &&
+          Number(item.attempt) === Number(input.attempt)), { verificationActions: actions });
+    }
+    const task = (run.plan?.tasks || []).find((item) => item.id === input.taskId);
+    if (!task || task.action?.effect !== 'unknown' || task.action?.id !== input.actionId ||
+        Number(task.action?.attempt) !== Number(input.attempt) ||
+        Number(run.plan?.version || 1) !== Number(input.planVersion) ||
+        Number(run.goal?.version || 1) !== Number(input.goalVersion)) return null;
+    if (input.resolution === 'uncertain') return run;
+    const occurred = input.resolution === 'completed';
+    const tasks = run.plan.tasks.map((item) => item.id !== task.id ? item : {
+      ...item, status: occurred ? 'completed' : 'pending', error: null, needsRecheck: false,
+      action: { ...item.action, effect: occurred ? 'confirmed_completed' : 'confirmed_not_applied',
+        status: occurred ? 'completed' : 'reconciled', reconciledAt: iso(),
+        note: occurred ? '用户核对确认整步已完成' : '用户核对确认未执行' },
+    });
+    return updateRunIf(runId, (current) =>
+      matchesScope(current) && ['paused', 'blocked', 'pending_approval'].includes(current.status) &&
+      Number(current.plan?.version || 1) === Number(input.planVersion) &&
+      Number(current.goal?.version || 1) === Number(input.goalVersion) &&
+      (current.plan?.tasks || []).some((item) => item.id === task.id &&
+        item.action?.id === input.actionId && item.action?.effect === 'unknown' &&
+        Number(item.action?.attempt) === Number(input.attempt)),
+      { plan: { ...run.plan, tasks } });
+  }
+
   return {
     runsPath,
     loadRuns,
@@ -1130,13 +1180,13 @@ export function createRunStore(baseDir) {
     listRuns,
     createRun,
     appendSubgoals,
+    resolveUnknownEffect,
   };
 }
 
 /**
  * Interrupted runs are never left looking alive. On restart, in-flight steps
- * become pending with needsRecheck so the next attempt verifies real state
- * before repeating a possible side effect.
+ * remain blocked as unknown until the user reconciles their actual effect.
  */
 export function recoverInterruptedRuns(store) {
   const data = store.loadRuns();
@@ -1185,18 +1235,18 @@ export function recoverInterruptedRuns(store) {
       if (task.status !== 'running') return task;
       return {
         ...task,
-        status: 'pending',
-        attempts: Math.max(0, Number(task.attempts || 0) - 1),
+        status: 'failed',
         needsRecheck: true,
-        error: null,
-        action: task.action
-          ? {
-              ...task.action,
+        error: '执行结果未知，请先核对实际效果。',
+        action: {
+              id: task.action?.id || `legacy-${run.id}-${task.id}-${task.attempts || 0}`,
+              attempt: task.action?.attempt ?? Number(task.attempts || 0),
+              ...(task.action || {}),
               status: 'interrupted',
+              effect: 'unknown',
               finishedAt: now,
               note: '服务重启时步骤中断；恢复前先核对是否已产生副作用',
-            }
-          : task.action,
+            },
       };
     });
     run.status = 'paused';
@@ -1235,7 +1285,7 @@ export function recoverInterruptedRuns(store) {
         deviation: '执行进程中断，无法确认在途步骤是否产生副作用',
         hypothesis: '宿主进程重启导致执行链路中断',
         hypothesisStatus: 'confirmed',
-        correction: '不自动重跑；把在途步骤恢复为待执行并标记 needsRecheck',
+        correction: '不自动重跑；将中断步骤标记为结果未知',
         recheck: '待恢复后核对',
         next: '恢复运行，先核对中断步骤的真实状态',
       },

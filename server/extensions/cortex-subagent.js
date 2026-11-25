@@ -1577,6 +1577,7 @@ async function runSubagentChild(options) {
       delete subagentEnv.CORTEX_CAPABILITY_URL;
       delete subagentEnv.CORTEX_WORKBENCH_BROWSER_TOKEN;
       delete subagentEnv.CORTEX_WORKBENCH_BROWSER_URL;
+      subagentEnv.CORTEX_UNATTENDED = '1';
       delete subagentEnv.CORTEX_WORKBENCH_UI_SECRET;
       delete subagentEnv.CORTEX_INTERNAL_TOOL_TOKEN;
       delete subagentEnv.CORTEX_KANBAN_TASK;

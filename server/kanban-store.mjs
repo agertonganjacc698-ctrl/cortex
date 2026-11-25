@@ -52,7 +52,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-export const KANBAN_SCHEMA_VERSION = 3;
+export const KANBAN_SCHEMA_VERSION = 4;
 
 export const STATUSES = Object.freeze([
   'triage',
@@ -211,7 +211,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     -- tripped failure breaker). 0 = machine-recoverable.
     block_sticky         INTEGER NOT NULL DEFAULT 0,
     -- Phase to resume after an explicit unblock ('ready' or 'review').
-    blocked_from         TEXT
+    blocked_from         TEXT,
+    execution_scope      TEXT
 );
 
 CREATE TABLE IF NOT EXISTS task_links (
@@ -628,6 +629,7 @@ export function createKanbanStore(options = {}) {
     for (const [name, definition] of [
       ...GOAL_COLUMN_MIGRATIONS,
       ...WORKSPACE_COLUMN_MIGRATIONS,
+      ['execution_scope', 'TEXT'],
     ]) {
       if (!taskColumns.has(name)) {
         db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${definition}`);
@@ -733,6 +735,7 @@ export function createKanbanStore(options = {}) {
   function decorateTask(row) {
     if (!row) return null;
     const task = decorateGoalFields({ ...row });
+    task.execution_scope = parseJsonOrNull(task.execution_scope);
     task.block_sticky = task.block_sticky ? 1 : 0;
     task.parents = linkedIds(task.id, 'parent_id', 'child_id');
     task.children = linkedIds(task.id, 'child_id', 'parent_id');
@@ -1232,6 +1235,7 @@ export function createKanbanStore(options = {}) {
         block_recurrences: 0,
         block_sticky: status === 'blocked' ? 1 : 0,
         blocked_from: status === 'blocked' ? 'todo' : null,
+        execution_scope: jsonOrNull(input.execution_scope),
       });
 
       for (const parentId of parents) {
@@ -2009,6 +2013,22 @@ export function createKanbanStore(options = {}) {
     });
   }
 
+  function setExecutionScope(taskId, scope) {
+    if (!scope || typeof scope !== 'object' || !['ask', 'smart', 'full'].includes(scope.permissionMode) ||
+        typeof scope.profileId !== 'string' || !scope.boundary || typeof scope.boundary !== 'object') {
+      throw new KanbanError('invalid task execution scope', 'invalid_input');
+    }
+    return tx(() => {
+      const task = requireTaskRow(taskId);
+      if (task.status === 'running' || task.claim_lock) throw new KanbanError('task is running or claimed', 'child_running');
+      if (scope.profileId !== (task.assignee || scope.profileId)) throw new KanbanError('task assignee changed', 'goal_profile_mismatch');
+      db.prepare('UPDATE tasks SET execution_scope = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(scope), now(), taskId);
+      appendEventTx(taskId, 'execution_authorized', { profileId: scope.profileId, permissionMode: scope.permissionMode });
+      return getTask(taskId);
+    });
+  }
+
   function unblock(taskId) {
     const at = now();
     return tx(() => {
@@ -2099,12 +2119,13 @@ export function createKanbanStore(options = {}) {
       db.prepare(
         `UPDATE tasks
             SET status = 'review', updated_at = ?,
+                execution_scope = CASE WHEN ? IS NOT NULL AND ? IS NOT assignee THEN NULL ELSE execution_scope END,
                 assignee = COALESCE(?, assignee),
                 claim_lock = NULL, claim_expires = NULL,
                 worker_pid = NULL, worker_started_at = NULL,
                 current_run_id = NULL
           WHERE id = ?`
-      ).run(at, normalizedReviewer, taskId);
+      ).run(at, normalizedReviewer, normalizedReviewer, normalizedReviewer, taskId);
       appendEventTx(
         taskId,
         'review_requested',
@@ -2161,12 +2182,13 @@ export function createKanbanStore(options = {}) {
       });
       db.prepare(
         `UPDATE tasks
-            SET status = ?, assignee = ?, updated_at = ?,
+            SET status = ?, execution_scope = CASE WHEN ? IS NOT assignee THEN NULL ELSE execution_scope END,
+                assignee = ?, updated_at = ?,
                 claim_lock = NULL, claim_expires = NULL,
                 worker_pid = NULL, worker_started_at = NULL,
                 current_run_id = NULL
           WHERE id = ? AND status = 'running'`
-      ).run(landing, implementer, at, taskId);
+      ).run(landing, implementer, implementer, at, taskId);
       appendEventTx(
         taskId,
         'changes_requested',
@@ -3148,6 +3170,7 @@ export function createKanbanStore(options = {}) {
     now,
     // tasks
     createTask,
+    setExecutionScope,
     getTask,
     listTasks,
     listLinks,

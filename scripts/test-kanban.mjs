@@ -1164,7 +1164,7 @@ test('dispatcher without a profileId fails closed before spawning worktree cards
   assert.equal(fs.existsSync(path.join(worktreeRoot, '.cortex-bindings')), false);
 });
 
-test('v2 boards migrate additively to v3 without losing worktree cards', (t) => {
+test('v2 boards migrate additively to v4 without losing worktree cards', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-kanban-migrate-'));
   const dbPath = path.join(dir, 'kanban.db');
   const legacyPath = path.join(dir, 'legacy-worktree');
@@ -1249,7 +1249,7 @@ test('v2 boards migrate additively to v3 without losing worktree cards', (t) => 
     assert.ok(columns.includes('workspace_base_ref'));
     assert.equal(
       Number(probe.prepare('PRAGMA user_version').get().user_version),
-      3
+      4
     );
   } finally {
     probe.close();

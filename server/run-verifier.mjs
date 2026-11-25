@@ -675,8 +675,8 @@ async function delayWithStop(ms, shouldStop) {
 
 /**
  * Command quality gate: run with a hard per-attempt timeout; retry only when
- * the attempt failed (wrong exit code or timeout). Aborts and spawn errors are
- * never retried. A command that meets expectedExitCode is attempted once.
+ * the host has independently certified the command read-only. Criteria supplied
+ * by a model or user do not constitute that certification.
  */
 async function runCommandWithRetries(command, cwd, options = {}) {
   const retries = clampInt(options.retries, DEFAULT_COMMAND_RETRIES, 0, MAX_COMMAND_RETRIES);
@@ -727,7 +727,7 @@ async function runCommandWithRetries(command, cwd, options = {}) {
       !last.spawnError &&
       last.exitCode === expectedExitCode;
     if (passed) break;
-    if (last.aborted || last.spawnError) break;
+    if (last.aborted || last.spawnError || options.hostVerifiedReadOnly !== true) break;
     if (attempt <= retries) {
       const stopped = await delayWithStop(retryDelayMs, shouldStop);
       if (stopped) {
@@ -912,6 +912,13 @@ async function verifyOne(criterion, workspace, options) {
         '授权缺少有效的权限模式（ask/smart/full），命令未执行。'
       );
     }
+    const commandGate = typeof options.beforeCommand === 'function'
+      ? await options.beforeCommand(criterion) : null;
+    if (commandGate?.check) return commandGate.check;
+    if (commandGate === false) {
+      return { ...base, status: 'blocked', expected: '核对命令执行效果',
+        actual: '验收命令结果未知，请先核对。' };
+    }
     const result = await runCommandWithRetries(criterion.command, cwd, {
       // Existing callers may pass a global command timeout; it keeps
       // precedence. Otherwise the normalized per-criterion value is used.
@@ -920,6 +927,8 @@ async function verifyOne(criterion, workspace, options) {
           ? options.commandTimeoutMs
           : criterion.timeoutMs,
       retries: criterion.retries,
+      hostVerifiedReadOnly: typeof options.isReadOnlyCommand === 'function' &&
+        options.isReadOnlyCommand(criterion.command, cwd) === true,
       retryDelayMs: criterion.retryDelayMs,
       expectedExitCode: expectedCode,
       shouldStop: options.shouldStop,
@@ -931,7 +940,7 @@ async function verifyOne(criterion, workspace, options) {
       result.exitCode ??
       (result.timedOut ? 'timeout' : result.aborted ? 'aborted' : 'error')
     } durationMs=${result.durationMs}`;
-    return {
+    const check = {
       ...base,
       expected: `命令退出码 ${expectedCode}：${criterion.command}`,
       actual: `${result.actual || ''}${attemptNote}`,
@@ -943,6 +952,8 @@ async function verifyOne(criterion, workspace, options) {
       ...(result.timedOut ? { timedOut: true } : {}),
       ...(result.aborted ? { aborted: true } : {}),
     };
+    if (typeof options.onCommandResult === 'function') await options.onCommandResult(criterion, check, commandGate);
+    return check;
   }
 
   const resolved = resolveWithinWorkspace(workspace, criterion.path);

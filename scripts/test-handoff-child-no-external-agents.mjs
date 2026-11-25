@@ -24,6 +24,7 @@
 import test from 'node:test';
 import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -363,7 +364,8 @@ const TRACE = ${JSON.stringify(traceLog)};
 const BIN_DIR = ${JSON.stringify(binDir)};
 const profileId = process.env.CORTEX_PROFILE || 'default';
 const isHandoffChild = process.env.CORTEX_HANDOFF_CHILD === '1';
-const capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+let capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+${FAKE_TURN_SCOPE_HANDLER}
 const capUrl = process.env.CORTEX_CAPABILITY_URL || '';
 const cwd = process.cwd();
 
@@ -411,6 +413,7 @@ async function callCap(tool, params = {}) {
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('line', async (line) => {
   let msg; try { msg = JSON.parse(line); } catch { return; }
+  if (acceptTurnScope(msg, emit)) { capToken = process.env.CORTEX_CAPABILITY_TOKEN || ''; return; }
   if (msg.type !== 'prompt') return;
   const prompt = String(msg.message || '');
   const fence = String.fromCharCode(96, 96, 96);

@@ -11,7 +11,7 @@ import registerSubagent from '../server/extensions/cortex-subagent.js';
 const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cortex-f01-subagent-'));
 const engine = path.join(home, 'fake-engine.mjs');
 const envCapture = path.join(home, 'child-env.json');
-await fs.writeFile(engine, `import fs from 'node:fs';\nprocess.stdin.once('data', () => {\nfs.writeFileSync(process.env.F01_CAPTURE, JSON.stringify({ token: process.env.CORTEX_INTERNAL_TOOL_TOKEN, host: process.env.CORTEX_WORKBENCH_UI_SECRET, capability: process.env.CORTEX_CAPABILITY_TOKEN, kanban: process.env.CORTEX_KANBAN_CLAIM_LOCK, kanbanTask: process.env.CORTEX_KANBAN_TASK }));\nprocess.stdout.write(JSON.stringify({type:'message_end', message:{role:'assistant',content:[{type:'text',text:'done'}]}})+'\\n');\nprocess.stdout.write(JSON.stringify({type:'agent_settled'})+'\\n');\n});\n`);
+await fs.writeFile(engine, `import fs from 'node:fs';\nprocess.stdin.once('data', () => {\nfs.writeFileSync(process.env.F01_CAPTURE, JSON.stringify({ token: process.env.CORTEX_INTERNAL_TOOL_TOKEN, host: process.env.CORTEX_WORKBENCH_UI_SECRET, capability: process.env.CORTEX_CAPABILITY_TOKEN, kanban: process.env.CORTEX_KANBAN_CLAIM_LOCK, kanbanTask: process.env.CORTEX_KANBAN_TASK, boundary: process.env.CORTEX_TURN_BOUNDARY }));\nprocess.stdout.write(JSON.stringify({type:'message_end', message:{role:'assistant',content:[{type:'text',text:'done'}]}})+'\\n');\nprocess.stdout.write(JSON.stringify({type:'agent_settled'})+'\\n');\n});\n`);
 let deny = false;
 const issues = [];
 const revocations = [];
@@ -40,6 +40,7 @@ const assigned = {
   CORTEX_INTERNAL_TOOL_TOKEN: 'synthetic-parent-token',
   CORTEX_WORKBENCH_UI_SECRET: 'synthetic-host-secret',
   CORTEX_CAPABILITY_TOKEN: 'synthetic-capability',
+  CORTEX_TURN_BOUNDARY: JSON.stringify({ toolMode: 'read_only' }),
   CORTEX_KANBAN_CLAIM_LOCK: 'synthetic-kanban-claim',
   CORTEX_KANBAN_TASK: 'synthetic-kanban-task',
   CORTEX_SESSION_SOURCE: 'kanban',
@@ -70,6 +71,7 @@ test('real extension replaces parent credentials and revokes child token', async
   assert.equal(captured.capability, undefined);
   assert.equal(captured.kanban, undefined);
   assert.equal(captured.kanbanTask, undefined);
+  assert.deepEqual(JSON.parse(captured.boundary), { toolMode: 'read_only' });
   assert.equal(issues[0].attempt, 1);
   assert.equal(issues[0].cwd, home);
   assert.ok(issues[0].taskId);

@@ -6,7 +6,7 @@
   },
   "patch": {
     "path": "scripts/cortex-runtime/engine.patch",
-    "sha256": "a73e347bd7f62d8ac2b3a100867a6501ebab74b1bfcc800f082cdde0506e295c"
+    "sha256": "93b73e652498cd10c84beb8a012f2717c2e700701d4c633e6d587c0795447fa4"
   },
   "catalog": {
     "url": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.5.2.tgz",

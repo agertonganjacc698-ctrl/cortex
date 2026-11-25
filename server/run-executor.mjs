@@ -533,6 +533,7 @@ export function createRunExecutor({
           action: {
             ...(task.action || {}),
             status: 'cancelled',
+            effect: 'unknown',
             finishedAt,
             note: '用户取消',
           },
@@ -540,14 +541,13 @@ export function createRunExecutor({
       }
       return {
         ...task,
-        status: 'pending',
-        // The interrupted attempt was aborted, not exhausted.
-        attempts: Math.max(0, Number(task.attempts || 0) - 1),
+        status: 'failed',
         needsRecheck: true,
-        error: null,
+        error: '执行结果未知，请先核对实际效果。',
         action: {
           ...(task.action || {}),
           status: 'interrupted',
+          effect: 'unknown',
           finishedAt,
           note: '暂停时中断；恢复前先核对是否已产生副作用',
         },
@@ -631,7 +631,50 @@ export function createRunExecutor({
 
     let verification;
     try {
-      verification = await Promise.resolve(verify(run, { control }));
+      const beforeCommand = (criterion) => {
+        const live = store.getRun(runId);
+        if (!live || live.status !== 'verifying' || control.stopReason ||
+            Number(live.plan?.version || 1) !== verifiedPlanVersion ||
+            Number(live.goal?.version || 1) !== verifiedGoalVersion) return false;
+        const actions = live.verificationActions || [];
+        if (actions.some((action) => action.effect === 'unknown')) return false;
+        const previous = actions.find((action) => action.criterionId === criterion.id &&
+          action.command === criterion.command && action.planVersion === verifiedPlanVersion &&
+          action.goalVersion === verifiedGoalVersion && action.check);
+        if (previous) {
+          if (Number(previous.correctionCycle || 0) === Number(live.usage?.correctionCycles || 0)) {
+            return { check: previous.check };
+          }
+          // The output may have changed since the command passed; do not replay
+          // a possibly writing command or reuse its now-stale success.
+          return { check: { id: criterion.id, description: criterion.description, type: 'manual',
+            status: 'manual', expected: '人工确认更新后的验收结果', actual: '验收命令已执行，产物随后发生修正，需人工复核。' } };
+        }
+        const action = { id: `verify-${runId}-${criterion.id}-${now()}`, criterionId: criterion.id,
+          command: criterion.command, attempt: actions.filter((item) => item.criterionId === criterion.id).length + 1,
+          planVersion: verifiedPlanVersion, goalVersion: verifiedGoalVersion,
+          correctionCycle: Number(live.usage?.correctionCycles || 0), effect: 'unknown', startedAt: iso() };
+        const saved = store.updateRunIf(runId, (current) => current.status === 'verifying' &&
+          Number(current.plan?.version || 1) === verifiedPlanVersion &&
+          Number(current.goal?.version || 1) === verifiedGoalVersion &&
+          !(current.verificationActions || []).some((item) => item.effect === 'unknown'),
+          { verificationActions: [...actions, action] });
+        return saved ? { actionId: action.id } : false;
+      };
+      const onCommandResult = (criterion, check, gate) => {
+        if (!gate?.actionId) return;
+        const live = store.getRun(runId);
+        if (!live) return;
+        const actions = (live.verificationActions || []).map((action) => action.id !== gate.actionId ? action : {
+          ...action, ...(check.status === 'passed' ? { effect: 'confirmed', check } : {}), finishedAt: iso(),
+        });
+        store.updateRunIf(runId, (current) => current.status === 'verifying' &&
+          Number(current.plan?.version || 1) === verifiedPlanVersion &&
+          Number(current.goal?.version || 1) === verifiedGoalVersion &&
+          (current.verificationActions || []).some((action) => action.id === gate.actionId && action.effect === 'unknown'),
+          { verificationActions: actions });
+      };
+      verification = await Promise.resolve(verify(run, { control, beforeCommand, onCommandResult }));
     } catch (error) {
       verification = {
         at: iso(),
@@ -668,6 +711,15 @@ export function createRunExecutor({
       return false;
     }
 
+    if ((latest.verificationActions || []).some((action) => action.effect === 'unknown')) {
+      store.updateRunIf(runId, (current) => current.status === 'verifying', {
+        status: 'blocked', goal: { ...latest.goal, status: 'blocked' }, verification,
+        stopReason: makeStopReason('effect_unknown', '验收命令的执行效果未知，等待核对。', {
+          minimalNext: '核对命令效果，确认未执行后重试，或确认已执行并进行人工验收。',
+        }),
+      });
+      return false;
+    }
     const matchesVerifiedVersion = (current) =>
       current.status === 'verifying' &&
       Number(current.plan?.version || 1) === verifiedPlanVersion &&
@@ -1042,13 +1094,13 @@ export function createRunExecutor({
                 task.status === 'running'
                   ? {
                       ...task,
-                      status: 'pending',
-                      attempts: Math.max(0, Number(task.attempts || 0) - 1),
+                      status: 'failed',
                       needsRecheck: true,
-                      error: null,
+                      error: '执行结果未知，请先核对实际效果。',
                       action: {
                         ...(task.action || {}),
                         status: 'interrupted',
+                        effect: 'unknown',
                         finishedAt: iso(),
                         note: '恢复前发现步骤停留在运行中，已重置为待执行并标记复核',
                       },
@@ -1160,6 +1212,12 @@ export function createRunExecutor({
         }
 
         const tasks = run.plan.tasks || [];
+        if (tasks.some((task) => task.action?.effect === 'unknown') ||
+            (run.verificationActions || []).some((action) => action.effect === 'unknown')) {
+          return stopBlocked(runId, run, 'effect_unknown', '步骤执行结果未知，不能自动重试。', {
+            minimalNext: '核对实际效果，确认已发生或未发生后再继续。',
+          });
+        }
         const next = findNextTask(tasks);
         if (!next) {
           if (tasks.some((task) => task.status === 'pending')) {
@@ -1384,6 +1442,7 @@ export function createRunExecutor({
                 action: {
                   id: actionId,
                   status: 'running',
+                  effect: 'not_started',
                   attempt,
                   startedAt: startedAtIso,
                 },
@@ -1450,6 +1509,20 @@ export function createRunExecutor({
           steps: stepsSnapshot(runningTasks),
         });
 
+        // Persist the uncertainty before handing control to the opaque engine.
+        // A crash after this write is conservative even if dispatch never happened.
+        const dispatched = store.updateRunIf(runId, (live) =>
+          live.status === 'running' && !control.stopReason &&
+          Number(live.plan?.version || 1) === dispatchedPlanVersion &&
+          Number(live.goal?.version || 1) === dispatchedGoalVersion &&
+          (live.plan?.tasks || []).some((task) => task.id === next.id && task.action?.id === actionId),
+          { plan: { ...current.plan, tasks: runningTasks.map((task) => task.id !== next.id ? task : {
+            ...task, action: { ...task.action, effect: 'unknown' },
+          }) } });
+        if (!dispatched) {
+          if (control.stopReason) finalizeStop(runId, control.stopReason, control.stopCause);
+          return false;
+        }
         let result;
         try {
           result = await runTask(prompt, {
@@ -1611,7 +1684,10 @@ export function createRunExecutor({
             0,
             Number(next.maxRetries ?? latest.budget?.maxRetries ?? 2)
           ) + 1;
-        const canRetry = failed && attempt < maxAttempts;
+        // This is host-supplied structured evidence, never model text.
+        const safeToRetry = ['not_dispatched', 'read_only'].includes(result?.effectEvidence?.kind);
+        const effectUnknown = failed && !safeToRetry;
+        const canRetry = failed && safeToRetry && attempt < maxAttempts;
         const finishedAt = iso();
         const updatedTasks = (latest.plan?.tasks || []).map((task) => {
           if (task.id !== next.id) return task;
@@ -1624,11 +1700,12 @@ export function createRunExecutor({
             action: {
               ...(task.action || {}),
               status: failed ? 'failed' : 'completed',
+              effect: effectUnknown ? 'unknown' : failed ? result.effectEvidence.kind : 'confirmed',
               finishedAt,
               note: failed
                 ? canRetry
                   ? `第 ${attempt} 次尝试失败，将重试`
-                  : '达到尝试上限'
+                  : effectUnknown ? '结果未知，等待核对' : '达到尝试上限'
                 : '步骤完成',
             },
           };
@@ -1744,8 +1821,8 @@ export function createRunExecutor({
               progress: computeGoalProgress(latest),
             },
             stopReason: makeStopReason(
-              'task_failed',
-              `步骤「${next.title}」失败且已达到尝试上限。`,
+              effectUnknown ? 'effect_unknown' : 'task_failed',
+              effectUnknown ? `步骤「${next.title}」执行结果未知，等待核对。` : `步骤「${next.title}」失败且已达到尝试上限。`,
               {
                 completed: taskTitles(updatedTasks, 'completed'),
                 verified: (latest.verification?.checks || [])
@@ -1753,7 +1830,7 @@ export function createRunExecutor({
                   .map((check) => check.description),
                 remaining: taskTitles(updatedTasks, ['pending', 'failed']),
                 minimalNext:
-                  '查看反思记录与失败证据，补充条件或修改计划后重新批准执行。',
+                  effectUnknown ? '核对实际效果，确认已发生或未发生后再继续。' : '查看反思记录与失败证据，补充条件或修改计划后重新批准执行。',
               }
             ),
           });
@@ -1775,7 +1852,7 @@ export function createRunExecutor({
               phase: 'lifecycle',
               status: 'blocked',
               reason: failedTaskRun.stopReason?.message || '',
-              stopReasonCode: 'task_failed',
+              stopReasonCode: effectUnknown ? 'effect_unknown' : 'task_failed',
               minimalNext: failedTaskRun.stopReason?.minimalNext || '',
               steps: stepsSnapshot(failedTaskRun.plan?.tasks),
             });

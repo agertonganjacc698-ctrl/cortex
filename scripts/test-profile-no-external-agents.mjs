@@ -15,6 +15,7 @@
 import test from 'node:test';
 import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,7 +149,8 @@ import readline from 'node:readline';
 
 const TRACE = ${JSON.stringify(traceLogPath)};
 const profileId = process.env.CORTEX_PROFILE || 'default';
-const capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+let capToken = process.env.CORTEX_CAPABILITY_TOKEN || '';
+${FAKE_TURN_SCOPE_HANDLER}
 const capUrl = process.env.CORTEX_CAPABILITY_URL || '';
 const extAllowedEnv = process.env.CORTEX_EXTERNAL_AGENT_ALLOWED || '';
 const isHandoffChild = process.env.CORTEX_HANDOFF_CHILD === '1';
@@ -178,6 +180,7 @@ const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity 
 rl.on('line', async (line) => {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
+  if (acceptTurnScope(msg, emit)) { capToken = process.env.CORTEX_CAPABILITY_TOKEN || ''; return; }
   if (msg.type !== 'prompt') return;
   const prompt = String(msg.message || '');
 

@@ -245,11 +245,22 @@ test('Pause stops new dispatch and resume preserves already-completed tasks with
   assert.equal(pausedRun.status, 'paused');
   assert.deepEqual(executed, ['t1', 't2']);
   assert.equal(pausedRun.plan.tasks[0].status, 'completed');
-  assert.equal(pausedRun.plan.tasks[1].status, 'pending');
+  assert.equal(pausedRun.plan.tasks[1].status, 'failed');
+  assert.equal(pausedRun.plan.tasks[1].action.effect, 'unknown');
   // No further dispatch happens while paused.
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(executed, ['t1', 't2']);
 
+  // Fake t2 only returns text and has not touched the workspace. A blind
+  // resume is blocked; reconcile the confirmed absence of effects explicitly.
+  assert.deepEqual(fs.readdirSync(wsDir), []);
+  store.updateRun(seeded.id, { status: 'running', goal: { ...pausedRun.goal, status: 'running' } });
+  await executor.execute(seeded.id);
+  assert.equal(store.getRun(seeded.id).stopReason.code, 'effect_unknown');
+  assert.deepEqual(executed, ['t1', 't2']);
+  const held = store.getRun(seeded.id), task = held.plan.tasks[1];
+  assert.ok(store.resolveUnknownEffect(seeded.id, { taskId: task.id, actionId: task.action.id,
+    attempt: task.action.attempt, planVersion: held.plan.version, goalVersion: held.goal.version || 1, resolution: 'not_applied' }));
   // Resume without re-running t1
   store.updateRun(seeded.id, {
     status: 'running',

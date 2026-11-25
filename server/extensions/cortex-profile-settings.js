@@ -426,10 +426,23 @@ export default function registerProfileInstructions(engine) {
     }
   }
 
+  function readTurnConstraintOverlay() {
+    const raw = process.env.CORTEX_TURN_BOUNDARY;
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (!value || typeof value !== 'object' || Array.isArray(value) ||
+          !PROFILE_BOUNDARY_TOOL_MODES.includes(value.toolMode)) throw new Error('invalid boundary');
+      return normalizeProfileBoundary(value);
+    } catch { return normalizeProfileBoundary({ toolMode: 'read_only' }); }
+  }
+
   let activeBoundary = defaultProfileBoundary();
+  let turnOverlay = readTurnConstraintOverlay();
   const handoffOverlay = readHandoffConstraintOverlay();
 
   engine.on('before_agent_start', (event) => {
+    turnOverlay = readTurnConstraintOverlay();
     const directory = resolveScopedStateDir();
     const { instructions, boundary } = readProfileSettings(directory);
     activeBoundary = boundary;
@@ -473,6 +486,10 @@ export default function registerProfileInstructions(engine) {
         block: true,
         reason: decision.reason,
       };
+    }
+    if (turnOverlay) {
+      const turnDecision = evaluateToolCallAgainstBoundary(turnOverlay, call);
+      if (!turnDecision.allowed) return { block: true, reason: turnDecision.reason };
     }
     if (handoffOverlay) {
       const overlayDecision = evaluateToolCallAgainstBoundary(handoffOverlay, call);

@@ -8,6 +8,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import WebSocket from 'ws';
+import { registerTestCore, testCoreFetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const resources = process.env.CORTEX_TEST_RESOURCES;
@@ -62,7 +64,9 @@ function settle(text) {
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   const message = JSON.parse(line);
-  if (message.type === 'prompt') {
+  if (message.type === 'cortex_set_turn_scope') {
+    emit({ type: 'response', id: message.id, command: message.type, success: true, data: { turnId: message.turnId } });
+  } else if (message.type === 'prompt') {
     const previous = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).length;
     fs.appendFileSync(file, JSON.stringify(message.message) + '\n');
     const answer = 'reply ' + profile + ' context ' + previous + ' model ' + arg('--model') +
@@ -103,7 +107,7 @@ rl.on('line', (line) => {
 `;
 
 test('Bot DMs retain their own history, queue and control across the real Core', { timeout: 25000 }, async () => {
-  const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'cortex-bot-direct-'));
+  const fixture = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cortex-bot-direct-')));
   const engine = path.join(fixture, 'fake-engine.mjs');
   await fs.writeFile(engine, fakeEngine);
   const listener = net.createServer().listen(0, '127.0.0.1');
@@ -111,6 +115,7 @@ test('Bot DMs retain their own history, queue and control across the real Core',
   const { port } = listener.address();
   await new Promise((done) => listener.close(done));
   const base = 'http://127.0.0.1:' + port;
+  registerTestCore(base, fixture);
   const sockets = new Set();
   let child;
   let output = '';
@@ -125,7 +130,7 @@ test('Bot DMs retain their own history, queue and control across the real Core',
   }
 
   async function api(endpoint, method = 'GET', data, expectedStatus = 200) {
-    const res = await fetch(base + endpoint, {
+    const res = await testCoreFetch(base + endpoint, {
       method,
       ...(data && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
     });
@@ -160,7 +165,8 @@ test('Bot DMs retain their own history, queue and control across the real Core',
 
   async function conversation(bot) {
     const events = [];
-    const socket = new WebSocket(base.replace('http:', 'ws:') + '/agent' + (bot ? '?bot=' + bot : ''));
+    const socketUrl = base.replace('http:', 'ws:') + '/agent' + (bot ? '?bot=' + bot : '');
+    const socket = new WebSocket(socketUrl, testCoreWsOptions(socketUrl));
     sockets.add(socket);
     socket.addEventListener('message', (message) => events.push(JSON.parse(message.data)));
     socket.addEventListener('close', () => sockets.delete(socket), { once: true });

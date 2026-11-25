@@ -165,6 +165,8 @@ test('Cases 5, 6 & 14: Real tool execution layer blocks business writes in Plan 
     CORTEX_PLAN_MODE_FILE: process.env.CORTEX_PLAN_MODE_FILE,
     CORTEX_APPROVAL_MODE_FILE: process.env.CORTEX_APPROVAL_MODE_FILE,
     CORTEX_SUBAGENT: process.env.CORTEX_SUBAGENT,
+    CORTEX_RUN_APPROVAL_MODE: process.env.CORTEX_RUN_APPROVAL_MODE,
+    CORTEX_RUN_APPROVED: process.env.CORTEX_RUN_APPROVED,
   };
 
   try {
@@ -172,6 +174,7 @@ test('Cases 5, 6 & 14: Real tool execution layer blocks business writes in Plan 
     process.env.CORTEX_PLAN_MODE_FILE = flagFile;
     process.env.CORTEX_APPROVAL_MODE_FILE = approvalFile;
     process.env.CORTEX_SUBAGENT = '1';
+    process.env.CORTEX_RUN_APPROVAL_MODE = 'full';
 
     const mod = await import(`${pathToFileURL(extPath).href}?t=${Date.now()}`);
     let handler = null;
@@ -200,6 +203,14 @@ test('Cases 5, 6 & 14: Real tool execution layer blocks business writes in Plan 
     process.env.CORTEX_SUBAGENT = '';
     const normalWrite = await handler({ toolName: 'write' }, ctx);
     assert.equal(normalWrite, undefined, 'normal mode full access write must remain unaffected');
+
+    // Global full and the legacy approved flag cannot authorize this task.
+    delete process.env.CORTEX_RUN_APPROVAL_MODE;
+    process.env.CORTEX_RUN_APPROVED = '1';
+    let asked = 0;
+    const denied = await handler({ toolName: 'write' }, { ui: { confirm: async () => { asked++; return false; } } });
+    assert.equal(denied?.block, true);
+    assert.equal(asked, 1);
   } finally {
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];

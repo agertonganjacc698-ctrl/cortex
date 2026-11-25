@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
+import { FAKE_TURN_SCOPE_HANDLER } from './test-support/fake-turn-scope.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -65,7 +66,24 @@ test('F01 host authorization rejects before effects and preserves authorized tra
   const seeded = createRunRecord({ id: 'f01-sse-run', mode: 'goal', prompt: 'synthetic', profileId: 'default', sessionId: 'f01', workspacePath: workspace });
   createRunStore(path.join(home, '.cortex')).createRun({ ...seeded, status: 'paused' });
   const marker = path.join(dir, 'engine.jsonl'), engine = path.join(dir, 'engine.mjs');
-  fs.writeFileSync(engine, `import fs from 'node:fs'; import readline from 'node:readline';\nconst marker=${JSON.stringify(marker)};\nfs.appendFileSync(marker,JSON.stringify({event:'spawn',hasHostSecret:Object.keys(process.env).some(k=>/UI_SECRET|UI_TOKEN/.test(k)),toolToken:process.env.CORTEX_INTERNAL_TOOL_TOKEN||'',profile:process.env.CORTEX_PROFILE||''})+'\\n');\nreadline.createInterface({input:process.stdin}).on('line',line=>{let m;try{m=JSON.parse(line)}catch{return} if(m.type!=='prompt')return; fs.appendFileSync(marker,JSON.stringify({event:'prompt',message:m.message})+'\\n'); const text='SYNTHETIC_F01_RESPONSE'; for(const e of [{type:'message_update',assistantMessageEvent:{type:'text_delta',delta:text}},{type:'message_end',message:{role:'assistant',content:[{type:'text',text}]}},{type:'agent_settled'}])process.stdout.write(JSON.stringify(e)+'\\n');});\n`);
+  fs.writeFileSync(engine, `import fs from 'node:fs'; import readline from 'node:readline';
+const marker=${JSON.stringify(marker)};
+const out = value => process.stdout.write(JSON.stringify(value)+'\\n');
+${FAKE_TURN_SCOPE_HANDLER}
+fs.appendFileSync(marker,JSON.stringify({event:'spawn',hasHostSecret:Object.keys(process.env).some(k=>/UI_SECRET|UI_TOKEN/.test(k)),toolToken:process.env.CORTEX_INTERNAL_TOOL_TOKEN||'',profile:process.env.CORTEX_PROFILE||''})+'\\n');
+readline.createInterface({input:process.stdin}).on('line',line=>{
+  let m; try { m=JSON.parse(line); } catch { return; }
+  if (acceptTurnScope(m,out)) {
+    if (process.env.CORTEX_TURN_ID === m.turnId) fs.appendFileSync(marker,JSON.stringify({event:'scope',profile:process.env.CORTEX_PROFILE||'',turnId:m.turnId,toolToken:process.env.CORTEX_INTERNAL_TOOL_TOKEN})+'\\n');
+    return;
+  }
+  if(m.type!=='prompt')return;
+  fs.appendFileSync(marker,JSON.stringify({event:'prompt',message:m.message})+'\\n');
+  // Keep the named turn active while its scoped tool capabilities are tested.
+  if (process.env.CORTEX_TURN_ID === 'f01-alpha-run') return;
+  const text='SYNTHETIC_F01_RESPONSE';
+  for(const e of [{type:'message_update',assistantMessageEvent:{type:'text_delta',delta:text}},{type:'message_end',message:{role:'assistant',content:[{type:'text',text}]}},{type:'agent_settled'}])out(e);
+});\n`);
   fs.writeFileSync(path.join(workspace, 'f01-media.png'), Buffer.from([137,80,78,71,13,10,26,10]));
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmp, CORTEX_PORT: String(port), CORTEX_WORKSPACE: workspace, CORTEX_ENGINE_ENTRY: engine, CORTEX_NODE_BIN: process.execPath, CORTEX_KANBAN_AUTOSTART: '0', CORTEX_DEV_UI_ORIGIN: 'http://localhost:1420' };
@@ -182,8 +200,10 @@ test('F01 host authorization rejects before effects and preserves authorized tra
       socket.ws.send(JSON.stringify({ type: 'prompt', profile: 'f01-alpha', sessionId: 'f01-alpha-session', workspacePath: alphaWorkspace, prompt: 'synthetic alpha', runId: 'f01-alpha-run' }));
       const entry = await waitFor(() => {
         const entries = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim().split('\n').map(JSON.parse) : [];
-        return entries.find(x => x.event === 'spawn' && x.profile === 'f01-alpha' && x.toolToken);
+        return entries.find(x => x.event === 'scope' && x.profile === 'f01-alpha' && x.turnId === 'f01-alpha-run' && x.toolToken);
       }, 'alpha tool lease');
+      const alphaSpawn = fs.readFileSync(marker, 'utf8').trim().split('\n').map(JSON.parse).find(x => x.event === 'spawn' && x.profile === 'f01-alpha');
+      assert.equal(alphaSpawn?.toolToken, '', 'interactive engine starts without a turn lease');
       const tool = { 'X-Cortex-Tool-Token': entry.toolToken };
       const search = await call('/api/sessions/search', { method: 'POST', headers: tool, body: { profile: 'f01-alpha', limit: 1 } });
       assert.equal(search.status, 200); assert.notEqual((await search.json()).success, false, 'authorized search must run');

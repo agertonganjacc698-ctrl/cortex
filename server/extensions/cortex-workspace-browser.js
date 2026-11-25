@@ -1,9 +1,8 @@
 import { Type } from 'typebox';
 
 export default function registerWorkspaceBrowser(engine) {
-  const token = process.env.CORTEX_WORKBENCH_BROWSER_TOKEN;
   const base = process.env.CORTEX_WORKBENCH_BROWSER_URL;
-  if (!token || !base || process.env.CORTEX_SUBAGENT === '1') return;
+  if (!base || process.env.CORTEX_SUBAGENT === '1') return;
   engine.registerTool({
     name: 'workspace_browser',
     label: '工作区浏览器',
@@ -21,7 +20,7 @@ export default function registerWorkspaceBrowser(engine) {
       const response = await fetch(base, {
         method: 'POST',
         signal,
-        headers: { 'Content-Type': 'application/json', 'X-Cortex-Workbench': token },
+        headers: { 'Content-Type': 'application/json', 'X-Cortex-Workbench': process.env.CORTEX_WORKBENCH_BROWSER_TOKEN || '' },
         body: JSON.stringify(params),
       });
       const data = await response.json();

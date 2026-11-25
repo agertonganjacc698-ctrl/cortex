@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import registerProfileSettings, {normalizeProfileBoundary,profileSettingsPath} from '../server/extensions/cortex-profile-settings.js';
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cortex-f02-profile-'));
+const keys=['CORTEX_STATE_DIR','CORTEX_PROFILE','CORTEX_TURN_BOUNDARY','CORTEX_HANDOFF_CONSTRAINT_JSON'];
+const old=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
+process.env.CORTEX_STATE_DIR=dir;process.env.CORTEX_PROFILE='default';delete process.env.CORTEX_HANDOFF_CONSTRAINT_JSON;
+const full=normalizeProfileBoundary({toolMode:'full'}),readonly=normalizeProfileBoundary({toolMode:'read_only'});
+const writeBoundary=boundary=>fs.writeFileSync(profileSettingsPath(dir),JSON.stringify({instructions:'',boundary}));
+writeBoundary(full);process.env.CORTEX_TURN_BOUNDARY=JSON.stringify(readonly);
+const handlers={};registerProfileSettings({on(name,fn){handlers[name]=fn}});
+const start=()=>handlers.before_agent_start({systemPromptOptions:{sections:{}}});
+const call=()=>handlers.tool_call({toolName:'write',input:{path:'safe.txt'}});
+test('bound readonly remains after live Profile loosens, new turn can adopt full',()=>{
+ start(); assert.equal(call().block,true);
+ process.env.CORTEX_TURN_BOUNDARY=JSON.stringify(full);
+ assert.equal(call().block,true,'changing env cannot widen in-progress turn');
+ start();assert.equal(call(),undefined,'new turn may explicitly adopt current Profile ceiling');
+ writeBoundary(readonly);assert.equal(call().block,true,'live Profile tightening applies immediately');
+});
+test('malformed bound scope fails closed',()=>{writeBoundary(full);process.env.CORTEX_TURN_BOUNDARY='{bad';start();assert.equal(call().block,true)});
+test('task and board ceilings both apply',()=>{writeBoundary(full);process.env.CORTEX_TURN_BOUNDARY=JSON.stringify(full);process.env.CORTEX_HANDOFF_CONSTRAINT_JSON=JSON.stringify(readonly);const next={};registerProfileSettings({on(name,fn){next[name]=fn}});next.before_agent_start({systemPromptOptions:{sections:{}}});assert.equal(next.tool_call({toolName:'write',input:{path:'safe.txt'}}).block,true)});
+test.after(()=>{for(const key of keys)old[key]===undefined?delete process.env[key]:process.env[key]=old[key]});

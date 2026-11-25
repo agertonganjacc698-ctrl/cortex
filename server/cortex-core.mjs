@@ -3,11 +3,11 @@ import { spawn, execSync, execFile, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
+import { readJsonState, writeJsonState } from './json-state-io.mjs';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { WebSocketServer, WebSocket } from 'ws';
-import { classifyOutput, rewriteInstruction } from './output-gate.mjs';
 import { computeUsageAnalytics, appendUsageTelemetry } from './usage-analytics.mjs';
 import {
   resolveWireApi,
@@ -1302,17 +1302,17 @@ function conversationsPathFor(ctx) {
   return ctx.isDefault ? CONVERSATIONS_PATH : path.join(ctx.stateDir, 'conversations.json');
 }
 
+const validConversationState = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.sessions);
+const validSessionMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const conversationOptions = { validate: validConversationState, initial: () => ({ sessions: [], activeSessionId: null }) };
+const sessionMapOptions = { validate: validSessionMap, initial: () => ({}) };
+const storageErrorMessage = (error) => error.code?.startsWith('JSON_STATE_')
+  ? '状态文件读取或保存失败，已停止操作，请检查恢复副本。' : error.message;
+
 function readBotConversationFile(profile) {
   const file = conversationsPathFor(profile);
   assertWritableTarget(file, profile, 'Bot conversation');
-  try {
-    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (Array.isArray(state?.sessions)) return state;
-    throw new Error('对话历史格式无效');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return { sessions: [], activeSessionId: null };
-  }
+  return readJsonState(file, conversationOptions);
 }
 
 function saveBotMessage(profile, chat, message) {
@@ -1332,7 +1332,8 @@ function saveBotMessage(profile, chat, message) {
   const sessions = existing
     ? state.sessions.map((session) => session.id === chat.sessionId ? updated : session)
     : [...state.sessions, updated];
-  writeScopedFile(file, JSON.stringify({ ...state, sessions }), profile, { label: 'Bot conversation' });
+  assertWritableTarget(file, profile, 'Bot conversation');
+  writeJsonState(file, { ...state, sessions }, conversationOptions);
   scheduleSessionSearchIndex();
 }
 
@@ -2178,6 +2179,13 @@ function makeKanbanSpawnWorker(store, boardProfileId, coordinator = null) {
     const profileId = task.assignee || boardProfileId;
     const profile = profileRegistry.resolve(profileId);
     const lane = task.claimed_from === 'review' ? 'review' : 'ready';
+    const authorized = task.execution_scope;
+    if (!authorized || authorized.profileId !== profileId || !authorized.boundary ||
+        !normalizePermissionMode(authorized.permissionMode) || authorized.permissionMode === 'ask') {
+      try { store.block(task.id, { owner: task.claim_lock, kind: 'needs_input',
+        reason: '此卡缺少匹配执行身份的可用权限，请在卡片中明确授权后解除阻塞。' }); } catch {}
+      return { runId: null };
+    }
     const runId = `kb-${task.id}-${Date.now()}`;
 
     if (task.goal_mode) {
@@ -2198,6 +2206,10 @@ function makeKanbanSpawnWorker(store, boardProfileId, coordinator = null) {
         // plan and never completes the card; the coordinator observes the Run.
         const { run } = coordinator.ensureGoalRun(task.id, workspacePath, {
           owner: task.claim_lock,
+        });
+        if (!run.kanbanInitialPolicy) runStore.updateRun(run.id, {
+          ...(run.executionPolicy ? {} : { executionPolicy: { boundary: authorized.boundary, revision: authorized.revision || '' } }),
+          kanbanInitialPolicy: { boundary: authorized.boundary, revision: authorized.revision || '' },
         });
         return { runId: run.id, pid: null, startedAt: null };
       } catch (error) {
@@ -2238,9 +2250,10 @@ function makeKanbanSpawnWorker(store, boardProfileId, coordinator = null) {
             60 * 60 * 1000,
             Math.max(60 * 1000, Number(task.max_runtime_seconds || 180) * 1000)
           ),
-          // Kanban is an explicit, user-created autonomous board. Approval
-          // requests would otherwise auto-cancel the unattended engine.
-          approved: process.env.CORTEX_KANBAN_REQUIRE_APPROVAL !== '1',
+          approved: authorized.permissionMode === 'full',
+          approvalMode: authorized.permissionMode,
+          initialBoundary: authorized.boundary,
+          extraEnv: { CORTEX_HANDOFF_CONSTRAINT_JSON: JSON.stringify(authorized.boundary) },
           minimalEnv: true,
           kanban: {
             taskId: task.id,
@@ -2411,20 +2424,12 @@ function writeMentionsFile(uiSessionId, mentions, profile = null) {
 
 function loadSessionMap(profile = null) {
   const ctx = profile || profileRegistry.resolve('default');
-  try {
-    const data = JSON.parse(fs.readFileSync(sessionMapPathFor(ctx), 'utf8'));
-    return data && typeof data === 'object' ? data : {};
-  } catch {
-    return {};
-  }
+  return readJsonState(sessionMapPathFor(ctx), sessionMapOptions);
 }
 
 function saveSessionMap(map, profile = null) {
   const ctx = profile || profileRegistry.resolve('default');
-  try {
-    fs.mkdirSync(ctx.stateDir, { recursive: true });
-    fs.writeFileSync(sessionMapPathFor(ctx), JSON.stringify(map, null, 2) + '\n');
-  } catch {}
+  writeJsonState(sessionMapPathFor(ctx), map, sessionMapOptions);
 }
 
 const APPROVAL_EXT_SOURCE = `import fs from 'node:fs';
@@ -2437,11 +2442,9 @@ const MODE_FILE = path.join(os.homedir(), '.cortex', 'approval-mode');
 function readMode() {
   const scoped = process.env.CORTEX_RUN_APPROVAL_MODE;
   if (scoped === 'ask' || scoped === 'smart' || scoped === 'full') return scoped;
-  try {
-    return fs.readFileSync(MODE_FILE, 'utf8').trim() || 'full';
-  } catch {
-    return 'full';
-  }
+  // Runtime authorization must be supplied for this task; global defaults
+  // may only be consulted while creating a new task.
+  return 'ask';
 }
 
 function isRisky(toolName, input) {
@@ -2509,10 +2512,6 @@ export default function (bridge) {
     // approved-run bypasses — so no execution channel can mutate state in Plan mode.
     const planDenial = planModeDenial(event && event.toolName);
     if (planDenial) return planDenial;
-    if (process.env.CORTEX_SUBAGENT === '1') return;
-    // Plan/Goal subprocesses are authorized once at run approval time; they
-    // have no UI channel to answer per-tool approval prompts.
-    if (process.env.CORTEX_RUN_APPROVED === '1') return;
     const mode = readMode();
     if (mode === 'full') return;
     const args = event.input || {};
@@ -2544,6 +2543,7 @@ function ensureApprovalExtension(agentDir = CORTEX_AGENT_DIR) {
     }
     const approvalExtPath = path.join(agentDir, 'extensions', 'cortex-approval.js');
     fs.mkdirSync(path.dirname(approvalExtPath), { recursive: true });
+    if (isSymbolicLink(approvalExtPath)) throw new Error('审批扩展不能是符号链接');
     let current = '';
     try {
       current = fs.readFileSync(approvalExtPath, 'utf8');
@@ -2663,6 +2663,7 @@ function ensureSubagentExtension(agentDir = CORTEX_AGENT_DIR) {
     const target = path.join(agentDir, 'extensions', 'cortex-subagent.js');
     if (!fs.existsSync(source)) return;
     fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (isSymbolicLink(target)) throw new Error('子代理扩展不能是符号链接');
     fs.copyFileSync(source, target);
 
     const clarifySource = path.join(__dirname, 'extensions', 'cortex-clarify.js');
@@ -2687,7 +2688,9 @@ function ensureSubagentExtension(agentDir = CORTEX_AGENT_DIR) {
     }
     const guardrailSource = path.join(__dirname, 'extensions', 'cortex-guardrails.js');
     if (fs.existsSync(guardrailSource)) {
-      fs.copyFileSync(guardrailSource, path.join(path.dirname(target), 'cortex-guardrails.js'));
+      const guardrailTarget = path.join(path.dirname(target), 'cortex-guardrails.js');
+      if (isSymbolicLink(guardrailTarget)) throw new Error('权限扩展不能是符号链接');
+      fs.copyFileSync(guardrailSource, guardrailTarget);
     }
     const subagentStoreSource = path.join(__dirname, 'subagent-store.mjs');
     if (fs.existsSync(subagentStoreSource)) {
@@ -2711,7 +2714,9 @@ function ensureSubagentExtension(agentDir = CORTEX_AGENT_DIR) {
     }
     const securitySource = path.join(__dirname, 'extensions', 'cortex-security.js');
     if (fs.existsSync(securitySource)) {
-      fs.copyFileSync(securitySource, path.join(path.dirname(target), 'cortex-security.js'));
+      const securityTarget = path.join(path.dirname(target), 'cortex-security.js');
+      if (isSymbolicLink(securityTarget)) throw new Error('安全扩展不能是符号链接');
+      fs.copyFileSync(securitySource, securityTarget);
     }
     // 补：guardrails 扩展默认在同目录找 tool-guardrails.mjs，落盘副本要一起带上，
     // 否则独立引擎（不经 cortex-core 注入 CORTEX_GUARDRAIL_MODULE）会加载失败。
@@ -2722,6 +2727,12 @@ function ensureSubagentExtension(agentDir = CORTEX_AGENT_DIR) {
     const securityPolicySource = path.join(__dirname, 'security-policy.mjs');
     if (fs.existsSync(securityPolicySource)) {
       fs.copyFileSync(securityPolicySource, path.join(agentDir, 'security-policy.mjs'));
+    }
+    const safePathSource = path.join(__dirname, 'safe-path-resolution.mjs');
+    if (fs.existsSync(safePathSource)) {
+      const safePathTarget = path.join(agentDir, 'safe-path-resolution.mjs');
+      if (isSymbolicLink(safePathTarget)) throw new Error('路径策略不能是符号链接');
+      fs.copyFileSync(safePathSource, safePathTarget);
     }
 
     // TypeBox is imported by the extension's tool schema.
@@ -2786,6 +2797,44 @@ function ensureProfileSettingsExtension(profile) {
       throw new ProfileError(PROFILE_WRITE_SYMLINK, 'Profile settings extension cannot be a symlink.');
     }
     writeScopedFile(target, fs.readFileSync(source), profile, { label: name });
+  }
+}
+
+// The task ceiling is enforced by these managed extensions.  Never dispatch a
+// tool-capable engine when installation failed or a stale copy would load.
+function ensureAuthorityExtensions(profile) {
+  const dir = path.join(profile.agentDir, 'extensions');
+  if (isSymbolicLink(profile.agentDir) || isSymbolicLink(dir)) {
+    throw new Error('任务授权扩展目录不能是符号链接');
+  }
+  ensureProfileDirs(profile);
+  const home = fs.realpathSync(profile.home);
+  const resolvedDir = fs.realpathSync(dir);
+  if (!resolvedDir.startsWith(home + path.sep)) throw new Error('任务授权扩展目录不属于当前 Profile');
+  const expected = [
+    ['cortex-approval.js', APPROVAL_EXT_SOURCE],
+    ['cortex-profile-settings.js', fs.readFileSync(path.join(__dirname, 'extensions', 'cortex-profile-settings.js'), 'utf8')],
+    ['cortex-subagent.js', fs.readFileSync(path.join(__dirname, 'extensions', 'cortex-subagent.js'), 'utf8')],
+    ['cortex-security.js', fs.readFileSync(path.join(__dirname, 'extensions', 'cortex-security.js'), 'utf8')],
+    ['cortex-guardrails.js', fs.readFileSync(path.join(__dirname, 'extensions', 'cortex-guardrails.js'), 'utf8')],
+  ];
+  for (const [name] of expected) {
+    const target = path.join(dir, name);
+    assertWritableTarget(target, profile, name);
+    if (isSymbolicLink(target)) throw new Error(`授权扩展 ${name} 不能是符号链接`);
+  }
+  const matches = ([name, value]) => {
+    try { return fs.readFileSync(path.join(dir, name), 'utf8') === value; } catch { return false; }
+  };
+  if (!matches(expected[0])) ensureApprovalExtension(profile.agentDir);
+  if (!matches(expected[1])) ensureProfileSettingsExtension(profile);
+  for (const entry of expected.slice(2)) {
+    if (!matches(entry)) writeScopedFile(path.join(dir, entry[0]), entry[1], profile, { label: entry[0] });
+  }
+  if (!expected.every(matches)) throw new Error('任务授权扩展缺失、损坏或无法更新，拒绝启动执行器');
+  for (const dependency of ['security-policy.mjs', 'safe-path-resolution.mjs', 'tool-guardrails.mjs']) {
+    const source = path.join(__dirname, dependency);
+    if (fs.lstatSync(source).isSymbolicLink() || !fs.statSync(source).isFile()) throw new Error(`缺少可信授权策略 ${dependency}`);
   }
 }
 
@@ -3633,6 +3682,7 @@ function taskEngineEnv(workspacePath, sessionId = '', projectKind = 'work', extr
   };
   delete env.CORTEX_WORKBENCH_UI_SECRET;
   delete env.CORTEX_INTERNAL_TOOL_TOKEN;
+  delete env.CORTEX_TURN_BOUNDARY;
   try {
     const auth = readProfileAuthData(profile);
     Object.assign(env, authEnvFor(auth));
@@ -3671,6 +3721,10 @@ function runProfileSessionPrompt({
       resolve({ text: '', error: 'workflowIsolation requires stateless: true with no tools and no capability', cancelled: false });
       return;
     }
+    if (!stateless) {
+      try { ensureAuthorityExtensions(profile); }
+      catch (error) { resolve({ text: '', error: error.message, cancelled: false }); return; }
+    }
     const chosen = model || getDefaultTaskModel(profile);
     const args = [
       ENGINE_ENTRY,
@@ -3690,7 +3744,7 @@ function runProfileSessionPrompt({
       child = spawn(NODE_BIN, args, {
         cwd,
         env: {
-          ...taskEngineEnv(cwd, sessionId, 'work', { profile, approved: true, minimalEnv: Boolean(capability || stateless), model: chosen }),
+          ...taskEngineEnv(cwd, sessionId, 'work', { profile, approved: Boolean(capability), approvalMode: capability ? 'full' : 'smart', minimalEnv: Boolean(capability || stateless), model: chosen }),
           ...(capability ? {
             CORTEX_CAPABILITY_TOKEN: capability.token,
             CORTEX_CAPABILITY_KIND: capability.kind,
@@ -3841,6 +3895,13 @@ function runTaskOnEngine(task, options = {}) {
         : options.profile
           ? profileRegistry.resolve(String(options.profile))
           : profileRegistry.resolve('default');
+    if (!noTools) {
+      try { ensureAuthorityExtensions(taskProfile); }
+      catch (error) {
+        resolve({ text: '', error: error.message, effectEvidence: { kind: 'not_dispatched' }, cancelled: false });
+        return;
+      }
+    }
     // A persisted task must execute against the profile that owns it. An
     // explicit mismatch means the record was copied/moved across scopes; refuse
     // instead of silently reading another profile's model, memory or workspace.
@@ -3848,6 +3909,7 @@ function runTaskOnEngine(task, options = {}) {
       resolve({
         text: '',
         error: `任务属于 Profile '${task.profileId}'，拒绝在 Profile '${taskProfile.id}' 中执行`,
+        effectEvidence: { kind: 'not_dispatched' },
         cancelled: false,
       });
       return;
@@ -3865,6 +3927,7 @@ function runTaskOnEngine(task, options = {}) {
         resolve({
           text: '',
           error: `工作区不存在或不是目录：${task.workspacePath}`,
+          effectEvidence: { kind: 'not_dispatched' },
         });
         return;
       }
@@ -3874,6 +3937,7 @@ function runTaskOnEngine(task, options = {}) {
         resolve({
           text: '',
           error: err.message,
+          effectEvidence: { kind: 'not_dispatched' },
           cancelled: false,
         });
         return;
@@ -3931,14 +3995,26 @@ function runTaskOnEngine(task, options = {}) {
       }
     }
     delete childEnv.CORTEX_WORKBENCH_UI_SECRET;
-    const internalLease = noTools ? null : issueInternalToolLease(() => ({
+    const internalExpiresAt = Date.now() + Math.max(5000, timeoutMs);
+    const liveInitialPolicy = readProfileSettings(taskProfile.stateDir);
+    const authoritativeScope = typeof capabilityScope === 'function' ? capabilityScope(capabilityAbort?.signal) : capabilityScope;
+    if (capabilityScope && !authoritativeScope) {
+      capabilityLease?.revoke();
+      resolve({ text: '', error: '任务授权已失效，未启动执行器', effectEvidence: { kind: 'not_dispatched' }, cancelled: false });
+      return;
+    }
+    const initialPolicy = { boundary: options.initialBoundary || authoritativeScope?.initialBoundary || liveInitialPolicy.boundary, revision: authoritativeScope?.policyRevision || liveInitialPolicy.revision };
+    const initialBoundary = initialPolicy.boundary;
+    const internalLease = noTools ? null : issueInternalToolLease(() => Date.now() < internalExpiresAt && (!capabilityScope || typeof capabilityScope !== 'function' || capabilityScope(capabilityAbort?.signal)) ? ({
       profileId: taskProfile.id, sessionId: String(task.sessionId || task.id || ''), cwd: workspace,
-      runId: String(task.runId || ''), kanban: kanban ? {
+      runId: String(task.runId || ''), taskId: String(task.taskId || ''), attempt: Number(task.attempt || 0), actionId: String(task.actionId || ''),
+      initialBoundary, additionalBoundary: authoritativeScope?.additionalBoundary,
+      policyRevision: initialPolicy.revision, expiresAt: internalExpiresAt, kanban: kanban ? {
         taskId: String(kanban.taskId || ''), claimLock: String(kanban.claimLock || ''),
       } : null,
       planning: () => Boolean(planModeFile && fs.existsSync(planModeFile)) || isSessionPlanning(String(task.sessionId || task.id || ''), taskProfile.id, taskProfile),
-      readOnly: () => Boolean((typeof capabilityScope === 'function' ? capabilityScope(capabilityAbort?.signal)?.readOnly : capabilityScope?.readOnly) || ['read_only'].includes(readProfileSettings(taskProfile.stateDir).boundary?.toolMode)),
-    }));
+      readOnly: () => Boolean((typeof capabilityScope === 'function' ? capabilityScope(capabilityAbort?.signal)?.readOnly : capabilityScope?.readOnly) || (readProfileSettings(taskProfile.stateDir).boundary?.toolMode === 'read_only' || initialBoundary?.toolMode === 'read_only')),
+    }) : null);
     if (internalLease) childEnv.CORTEX_INTERNAL_TOOL_TOKEN = internalLease.token;
     const child = spawn(NODE_BIN, args, {
       cwd: workspace,
@@ -4240,7 +4316,7 @@ function runTaskOnEngine(task, options = {}) {
       stderr += chunk.toString();
       if (stderr.length > 4000) stderr = stderr.slice(-2000);
     });
-    child.on('error', (err) => finish(err.message));
+    child.on('error', (err) => finish(err.message, !child.pid ? { effectEvidence: { kind: 'not_dispatched' } } : {}));
     // close (not exit) guarantees stdout has been drained before parsing ends.
     child.on('close', (code) => {
       capabilityLease?.revoke();
@@ -4314,13 +4390,8 @@ function readRecentSessionContextForGoal(run) {
     return '';
   }
   const file = conversationsPathFor(profile);
-  let state;
-  try {
-    state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return '';
-  }
-  const sessions = Array.isArray(state?.sessions) ? state.sessions : [];
+  const state = readJsonState(file, conversationOptions);
+  const sessions = state.sessions;
   const session = sessions.find((s) => s && String(s.id) === sessionId);
   if (!session || !Array.isArray(session.messages) || session.messages.length === 0) {
     return '';
@@ -4919,7 +4990,9 @@ const runExecutor = createRunExecutor({
     try {
       canonicalCwd = fs.realpathSync(effectiveWorkspace);
     } catch {}
-    const sourceSettings = readProfileSettings(taskProfile.stateDir);
+    const sourceSettings = run?.executionPolicy?.boundary
+      ? { boundary: run.executionPolicy.boundary, revision: run.executionPolicy.revision || '' }
+      : { boundary: { toolMode: 'read_only' }, revision: '' };
     const limits = { delegate: isTrustedMainAgentProfile(taskProfile) ? 1 : 0, image: 0, artifact: 8, handoff: 4 };
     const effectiveSessionId = goalRunEffectiveSessionId(run);
     const dispatchedGoalVersion = Number(run?.goal?.version || 1);
@@ -4927,7 +5000,7 @@ const runExecutor = createRunExecutor({
     return runTaskOnEngine(
       {
         id: `${run?.id || 'run'}-${context.task?.id || 'task'}-${Date.now()}`,
-        runId: run?.id,
+        runId: run?.id, taskId: context.task?.id, attempt: context.attempt, actionId: context.actionId,
         sessionId: run?.sessionId || effectiveSessionId,
         profileId: taskProfile.id,
         workspacePath: run?.workspacePath || '',
@@ -4945,6 +5018,10 @@ const runExecutor = createRunExecutor({
         approved: permissionMode === 'full',
         approvalMode: permissionMode || 'ask',
         profile: taskProfile,
+        extraEnv: {
+          CORTEX_HANDOFF_CONSTRAINT_JSON: JSON.stringify(sourceSettings.boundary),
+          ...(run?.kanbanInitialPolicy?.boundary ? { CORTEX_TURN_BOUNDARY: JSON.stringify(run.kanbanInitialPolicy.boundary) } : {}),
+        },
         onEvent: (evt) => {
           if (context.control?.stopReason) return;
           const liveRun = run?.id ? runStore.getRun(run.id) : null;
@@ -4970,8 +5047,17 @@ const runExecutor = createRunExecutor({
             phase: 'executing',
           });
         },
-        capabilityScope: (signal) => ({
-          profile: taskProfile,
+        capabilityScope: (signal) => {
+          const live = run?.id && runStore.getRun(run.id);
+          const step = live?.plan?.tasks?.find((item) => item.id === context.task?.id);
+          if (!live || live.status !== 'running' || step?.status !== 'running' ||
+              step.action?.id !== context.actionId || Number(step.attempts) !== Number(context.attempt)) return null;
+          return {
+          profile: taskProfile, taskId: context.task?.id, attempt: context.attempt, actionId: context.actionId,
+          initialBoundary: sourceSettings.boundary, additionalBoundary: run?.kanbanInitialPolicy?.boundary,
+          policyRevision: sourceSettings.revision,
+          allowedActions: ['list_workflow_profiles','run_staged_workflow','delegate_profile','file_evidence','publish_artifact','list_external_agents','delegate','image'],
+
           sessionId: effectiveSessionId,
           runId: run?.id || '',
           isGoalRun: true,
@@ -4980,13 +5066,13 @@ const runExecutor = createRunExecutor({
           readOnly: Boolean(
             run?.readOnly ||
               run?.goalExecutionScope?.readOnly ||
-              sourceSettings.boundary?.permissionLevel === 'read_only'
+              sourceSettings.boundary?.toolMode === 'read_only'
           ),
           approvalMode: permissionMode || 'smart',
           signal,
           limits,
           onHandoffSettled: (handoff) => recordGoalDelegationHandoff(run?.id, handoff),
-        }),
+        }; },
       }
     );
   },
@@ -4995,6 +5081,8 @@ const runExecutor = createRunExecutor({
     return verifyRun(run, {
       workspacePath: run.workspacePath || WORKSPACE_DIR,
       shouldStop: () => Boolean(context?.control?.stopReason),
+      beforeCommand: context.beforeCommand,
+      onCommandResult: context.onCommandResult,
       activeProfileHome: taskProfile.home,
       cortexRoot: CORTEX_DIR,
     });
@@ -5254,6 +5342,28 @@ function rejectConcurrentExecution(res, run) {
   return true;
 }
 
+function hasUnresolvedRunEffect(run) {
+  return (run?.plan?.tasks || []).some((task) => task.status === 'running' || task.action?.effect === 'unknown') ||
+    (run?.verificationActions || []).some((action) => action.effect === 'unknown');
+}
+
+function rejectUnresolvedRunEffect(res, run) {
+  if (!hasUnresolvedRunEffect(run)) return false;
+  res.writeHead(409, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ code: 'effect_unknown', error: '存在执行结果待核对，请先核对后再修改目标或计划。',
+    run: refreshRunProgress(run) }));
+  return true;
+}
+
+function blockUnresolvedPlanGeneration(runId, generation, run) {
+  return runStore.updateRunIf(runId, (current) => current.planGeneration === generation &&
+    ['planning', 'draft'].includes(current.status) && hasUnresolvedRunEffect(current), {
+    status: 'blocked', goal: { ...run.goal, status: 'blocked' },
+    stopReason: { code: 'effect_unknown', message: '执行结果待核对，无法重新规划。',
+      minimalNext: '先核对实际效果，再修改目标或计划。' },
+  });
+}
+
 function schedulePlanGeneration(runId) {
   const generation = `gen-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const armed = runStore.updateRunIf(
@@ -5453,6 +5563,10 @@ async function generateRunPlan(runId, generation) {
   ) {
     return;
   }
+  if (hasUnresolvedRunEffect(run)) {
+    blockUnresolvedPlanGeneration(runId, generation, run);
+    return;
+  }
   const usage = run.usage || {};
   const budget = run.budget || {};
   if (Number(usage.modelCalls || 0) >= Number(budget.maxModelCalls ?? 40)) {
@@ -5460,7 +5574,7 @@ async function generateRunPlan(runId, generation) {
       runId,
       (current) =>
         ['planning', 'draft'].includes(current.status) &&
-        current.planGeneration === generation,
+        current.planGeneration === generation && !hasUnresolvedRunEffect(current),
       {
       status: 'blocked',
       error: '模型调用预算已用尽，无法生成计划。',
@@ -5481,7 +5595,7 @@ async function generateRunPlan(runId, generation) {
     runId,
     (current) =>
       ['planning', 'draft'].includes(current.status) &&
-      current.planGeneration === generation,
+      current.planGeneration === generation && !hasUnresolvedRunEffect(current),
     {
       status: 'planning',
       ...(run.mode === 'plan'
@@ -5716,6 +5830,10 @@ async function generateRunPlan(runId, generation) {
     return;
   }
   if (result.cancelled || control.stopReason) return;
+  if (hasUnresolvedRunEffect(latest)) {
+    blockUnresolvedPlanGeneration(runId, generation, latest);
+    return;
+  }
 
   // Section 5: Conversational Goals must NEVER silently fall back to a vague
   // fallback plan or ask the user to debug/approve internal JSON. After bounded
@@ -5743,7 +5861,7 @@ async function generateRunPlan(runId, generation) {
       runId,
       (current) =>
         ['planning', 'draft'].includes(current.status) &&
-        current.planGeneration === generation,
+        current.planGeneration === generation && !hasUnresolvedRunEffect(current),
       {
         status: 'blocked',
         error: '无法基于当前描述生成明确的执行步骤，已停止且未改动任何文件。',
@@ -5895,7 +6013,7 @@ async function generateRunPlan(runId, generation) {
         runId,
         (current) =>
           current.status === 'planning' &&
-          current.planGeneration === generation,
+          current.planGeneration === generation && !hasUnresolvedRunEffect(current),
         {
           status: 'blocked',
           plan,
@@ -5998,7 +6116,7 @@ async function generateRunPlan(runId, generation) {
       runId,
       (current) =>
         current.status === 'planning' &&
-        current.planGeneration === generation,
+        current.planGeneration === generation && !hasUnresolvedRunEffect(current),
       {
         status: directNextStatus,
         plan,
@@ -6047,7 +6165,7 @@ async function generateRunPlan(runId, generation) {
     runId,
     (current) =>
       current.status === 'planning' &&
-      current.planGeneration === generation,
+      current.planGeneration === generation && !hasUnresolvedRunEffect(current),
     {
       status: nextStatus,
       ...(nextPlanStateForPlanMode ? { planState: nextPlanStateForPlanMode } : {}),
@@ -6897,6 +7015,17 @@ function authorizeInternalToolRequest(req, url) {
     ((!match[2] && method === 'GET') || (match[2] && method === 'POST'));
   if (!simple && !kanban) return false;
   if (scope.canDelegate === false && p !== '/api/sessions/search') return false;
+  const tool = p === '/api/sessions/search' ? 'session_search' :
+    p === '/api/skills/market/search' ? 'find_skills' :
+    p === '/api/skills/market/install' ? 'install_skill' :
+    p === '/api/internal/subagent-lease' || p === '/api/subagents/status' ? 'subagent' : '';
+  if (tool && scope.initialBoundary) {
+    const profile = profileRegistry.resolve(scope.profileId);
+    for (const boundary of [scope.initialBoundary, scope.additionalBoundary, readProfileSettings(profile.stateDir).boundary]) {
+      if (!boundary) continue;
+      if (!evaluateToolCallAgainstBoundary(boundary, { toolName: tool }).allowed) return false;
+    }
+  }
   if ((p === '/api/skills/market/install' || (kanban && method === 'POST')) && (scope.planning() || scope.readOnly())) return false;
   if (url.searchParams.has('profile') && url.searchParams.get('profile') !== scope.profileId) return false;
   req.internalToolScope = scope;
@@ -7389,6 +7518,19 @@ async function authorizeExternalDelegateFromWorkbench(scope, { tool = 'delegate_
 }
 
 const capabilities = createWorkbenchCapabilities({
+  authorizeScopeAction(scope, body) {
+    if (Array.isArray(scope.allowedActions) && !scope.allowedActions.includes(body.tool)) {
+      throw Object.assign(new Error('当前任务没有授权该操作'), { status: 403 });
+    }
+    if (!scope.initialBoundary || body.tool === 'file_evidence') return;
+    const toolName = ({ delegate: 'delegate_agent', image: 'generate_image' })[body.tool] || body.tool;
+    const currentBoundary = readProfileSettings(scope.profile.stateDir).boundary;
+    for (const boundary of [scope.initialBoundary, scope.additionalBoundary, currentBoundary]) {
+      if (!boundary) continue;
+      const decision = evaluateToolCallAgainstBoundary(boundary, { toolName, args: body });
+      if (!decision.allowed) throw Object.assign(new Error(decision.reason), { status: 403, code: decision.code });
+    }
+  },
   externalAgents, workspace: WORKSPACE_DIR, readBody: readJsonBody, runWorkflowNode,
   delegateProfile: delegateProfileFromWorkbench,
   authorizeExternalDelegate: authorizeExternalDelegateFromWorkbench,
@@ -7603,6 +7745,17 @@ async function handleCoreRequest(req, res) {
       const body = req.method === 'POST' ? await readJsonBody(req) : {};
       if (body.__invalidJson) throw new Error('无效的请求');
       const context = resolveWorkbenchContext(req, url, body);
+      if (context.agent) {
+        if (context.planning || isSessionPlanning(context.sessionId, context.profileId, context.profile)) {
+          throw Object.assign(new Error('计划模式不允许使用工作区浏览器'), { status: 403 });
+        }
+        const current = readProfileSettings(context.profile.stateDir).boundary;
+        for (const boundary of [context.initialBoundary, current]) {
+          if (!boundary) continue;
+          const decision = evaluateToolCallAgainstBoundary(boundary, { toolName: 'workspace_browser', args: body });
+          if (!decision.allowed) throw Object.assign(new Error(decision.reason), { status: 403, code: decision.code });
+        }
+      }
       const tab = body.browserTabId || url.searchParams.get('browserTabId');
       if (tab) {
         if (context.agent || typeof tab !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(tab)) {
@@ -10603,16 +10756,13 @@ async function handleCoreRequest(req, res) {
 
   // ---- Conversation history persistence ------------------------------------
   if (url.pathname === '/api/conversations' && req.method === 'GET') {
-    let payload = { sessions: [], activeSessionId: null };
-    try {
-      const profile = url.searchParams.get('profile')
-        ? profileRegistry.resolve(url.searchParams.get('profile'))
-        : profileRegistry.resolve('default');
-      payload = JSON.parse(fs.readFileSync(conversationsPathFor(profile), 'utf8'));
-      const privateIds = botSessionIds(profile);
-      payload.sessions = (payload.sessions || []).filter((session) => !privateIds.has(session?.id));
-      if (privateIds.has(payload.activeSessionId)) payload.activeSessionId = null;
-    } catch {}
+    const profile = url.searchParams.get('profile')
+      ? profileRegistry.resolve(url.searchParams.get('profile'))
+      : profileRegistry.resolve('default');
+    const payload = readJsonState(conversationsPathFor(profile), conversationOptions);
+    const privateIds = botSessionIds(profile);
+    payload.sessions = payload.sessions.filter((session) => !privateIds.has(session?.id));
+    if (privateIds.has(payload.activeSessionId)) payload.activeSessionId = null;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(payload));
     return;
@@ -10638,10 +10788,7 @@ async function handleCoreRequest(req, res) {
       return;
     }
     const conversationsPath = conversationsPathFor(conversationProfile);
-    let existing = { sessions: [], activeSessionId: null };
-    try {
-      existing = JSON.parse(fs.readFileSync(conversationsPath, 'utf8'));
-    } catch {}
+    const existing = readJsonState(conversationsPath, conversationOptions);
     const privateIds = botSessionIds(conversationProfile);
     const deleteProjectId = body.deleteProjectId;
     if (deleteProjectId !== undefined &&
@@ -10701,6 +10848,7 @@ async function handleCoreRequest(req, res) {
       }
     }
     const payload = {
+      ...existing,
       // Bound Work history independently of the durable Bot conversations.
       sessions: [...Array.from(byId.values())
         .filter((session) => !privateIds.has(session.id))
@@ -10712,15 +10860,7 @@ async function handleCoreRequest(req, res) {
       deletedProjects,
       updatedAt: new Date().toISOString(),
     };
-    fs.mkdirSync(path.dirname(conversationsPath), { recursive: true });
-    try {
-      if (fs.existsSync(conversationsPath)) {
-        fs.copyFileSync(conversationsPath, `${conversationsPath}.bak`);
-      }
-    } catch {}
-    const tmp = `${conversationsPath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(payload), 'utf8');
-    fs.renameSync(tmp, conversationsPath);
+    writeJsonState(conversationsPath, payload, conversationOptions);
     scheduleSessionSearchIndex();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, ...(deleteProjectId ? { deletedProjectId: deleteProjectId } : {}) }));
@@ -10795,10 +10935,7 @@ async function handleCoreRequest(req, res) {
         res.end(JSON.stringify({ error: error.message, code: error.code || 'INVALID_PROFILE' }));
         return;
       }
-      let payload = { sessions: [] };
-      try {
-        payload = JSON.parse(fs.readFileSync(conversationsPathFor(conversationProfile), 'utf8'));
-      } catch {}
+      const payload = readJsonState(conversationsPathFor(conversationProfile), conversationOptions);
       const session = (payload.sessions || []).find((item) => item.id === sessionId);
       if (!session) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -10821,7 +10958,9 @@ async function handleCoreRequest(req, res) {
       res.end(JSON.stringify({ success: true, path: zipPath }));
     } catch (error) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: error.message }));
+      res.end(JSON.stringify(error.code?.startsWith('JSON_STATE_')
+        ? { error: '状态文件读取失败，已停止操作，请检查恢复副本。', code: error.code }
+        : { error: error.message }));
     }
     return;
   }
@@ -11170,6 +11309,10 @@ async function handleCoreRequest(req, res) {
           }
         : {}),
     });
+    if (isDirectGoalCreate) {
+      const policy = readProfileSettings(profile.stateDir);
+      run.executionPolicy = { boundary: policy.boundary, revision: policy.revision };
+    }
     // A chat message may create at most one goal per profile+session, even
     // after that goal reaches a terminal state and is no longer the active
     // run. createRunRecord already validated/omitted sourceMessageId, so only
@@ -11336,6 +11479,48 @@ async function handleCoreRequest(req, res) {
     return;
   }
 
+  // Explicit reconciliation never resumes or approves the run.
+  const effectReviewRoute = url.pathname.match(/^\/api\/runs\/([^/]+)\/effects\/review$/);
+  if (effectReviewRoute && req.method === 'POST') {
+    const id = decodeURIComponent(effectReviewRoute[1]);
+    const body = await readJsonBody(req);
+    let profile;
+    try { profile = resolveRunProfile(url); } catch (error) { sendProfileError(res, error); return; }
+    const run = getRunForProfile(id, profile);
+    if (!run) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'run not found' }));
+      return;
+    }
+    const valid = !body.__invalidJson && typeof body.sessionId === 'string' &&
+      typeof body.actionId === 'string' && body.actionId.length > 0 &&
+      ((typeof body.taskId === 'string' && body.taskId.length > 0 && body.criterionId === undefined) ||
+       (typeof body.criterionId === 'string' && body.criterionId.length > 0 && body.taskId === undefined)) &&
+      Number.isInteger(body.attempt) && body.attempt >= 0 &&
+      Number.isInteger(body.planVersion) && body.planVersion > 0 &&
+      Number.isInteger(body.goalVersion) && body.goalVersion > 0 &&
+      ['completed', 'not_applied', 'uncertain'].includes(body.resolution);
+    if (!valid) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: '核对参数不完整或无效' }));
+      return;
+    }
+    if (!(await runExecutor.waitForIdle(id, 5000))) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: '执行仍在收尾，请稍后核对' }));
+      return;
+    }
+    const updated = runStore.resolveUnknownEffect(id, { ...body, profileId: profile.id });
+    if (!updated) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: '目标、会话或执行记录已变化，请刷新后核对' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ run: refreshRunProgress(updated) }));
+    return;
+  }
+
   const runAction = url.pathname.match(
     /^\/api\/runs\/([^/]+)(?:\/(approve|pause|resume|cancel|review|promote|plan|goal|report|revise|clarify))?$/
   );
@@ -11405,7 +11590,13 @@ async function handleCoreRequest(req, res) {
           return;
         }
       }
+      if (!wasActive && !(await runExecutor.waitForIdle(id, 5000))) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '暂停正在收尾，请稍后再保存修改' }));
+        return;
+      }
       run = getRunForProfile(id, profile) || run;
+      if (rejectUnresolvedRunEffect(res, run)) return;
       if (!run || ['completed', 'cancelled'].includes(run.status)) {
         res.writeHead(409, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: '目标已结束，无法修改' }));
@@ -11442,12 +11633,21 @@ async function handleCoreRequest(req, res) {
         },
       ].slice(-20);
 
-      const requestedPerm = normalizePermissionMode(body.permissionMode);
+      if (body.scopeChange === true && String(body.sessionId || '') !== String(run.sessionId || '')) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '权限变更与目标会话不匹配', code: 'SESSION_SCOPE_MISMATCH' }));
+        return;
+      }
+      const requestedPerm = body.scopeChange === true ? normalizePermissionMode(body.permissionMode) : null;
+      if (body.scopeChange === true && !requestedPerm) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '权限模式无效', code: 'PERMISSION_MODE_INVALID' }));
+        return;
+      }
       const existingPerm =
         requestedPerm ||
         normalizePermissionMode(run.goalExecutionScope?.permissionMode) ||
-        normalizePermissionMode(run.authorization?.permissionMode) ||
-        readLiveApprovalModeFallback();
+        normalizePermissionMode(run.authorization?.permissionMode);
       const canonicalWs = canonicalWorkspacePath(run.workspacePath || WORKSPACE_DIR);
       const goalExecutionScope =
         existingPerm && canonicalWs
@@ -11489,10 +11689,11 @@ async function handleCoreRequest(req, res) {
       });
       const updated = runStore.updateRunIf(
         id,
-        (current) => !['completed', 'cancelled'].includes(current.status),
+        (current) => !['completed', 'cancelled'].includes(current.status) && !hasUnresolvedRunEffect(current),
         {
           ...(updatedPlan ? { plan: updatedPlan } : {}),
           ...(goalExecutionScope ? { goalExecutionScope } : {}),
+          ...(requestedPerm ? { executionPolicy: (() => { const policy = readProfileSettings(profile.stateDir); return { boundary: policy.boundary, revision: policy.revision }; })() } : {}),
           goalHistory,
           executionLog,
           completionReport: null,
@@ -11618,6 +11819,7 @@ async function handleCoreRequest(req, res) {
         );
         return;
       }
+      if (rejectUnresolvedRunEffect(res, run)) return;
       const body = await readJsonBody(req);
       if (body.__invalidJson) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -11825,7 +12027,7 @@ async function handleCoreRequest(req, res) {
       const updated = runStore.updateRunIf(
         id,
         (current) =>
-          !['completed', 'cancelled', 'running', 'planning', 'verifying'].includes(
+          !hasUnresolvedRunEffect(current) && !['completed', 'cancelled', 'running', 'planning', 'verifying'].includes(
             current.status
           ),
         {
@@ -12113,6 +12315,9 @@ async function handleCoreRequest(req, res) {
             ? { planState: PLAN_STATES.HANDED_OFF, planHandoff }
             : {}),
           approvedPlanVersion,
+          executionPolicy: latest.kanbanInitialPolicy
+            ? (latest.executionPolicy || latest.kanbanInitialPolicy)
+            : (() => { const policy = readProfileSettings(profile.stateDir); return { boundary: policy.boundary, revision: policy.revision }; })(),
           authorization: {
             approvedAt: now,
             planVersion: approvedPlanVersion,
@@ -12248,8 +12453,24 @@ async function handleCoreRequest(req, res) {
         );
         return;
       }
+      if (hasUnresolvedRunEffect(latest)) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'effect_unknown', error: '执行结果待核对，请先核对实际效果后再恢复。',
+          run: refreshRunProgress(latest) }));
+        return;
+      }
       const resumeBody = await readJsonBody(req);
-      const requestedResumePerm = normalizePermissionMode(resumeBody?.permissionMode);
+      if (resumeBody?.scopeChange === true && String(resumeBody.sessionId || '') !== String(latest.sessionId || '')) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '权限变更与目标会话不匹配', code: 'SESSION_SCOPE_MISMATCH' }));
+        return;
+      }
+      const requestedResumePerm = resumeBody?.scopeChange === true ? normalizePermissionMode(resumeBody.permissionMode) : null;
+      if (resumeBody?.scopeChange === true && !requestedResumePerm) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '权限模式无效', code: 'PERMISSION_MODE_INVALID' }));
+        return;
+      }
       const isConversationalGoalResume =
         latest.mode === 'goal' &&
         (Boolean(latest.goalExecutionScope) || Boolean(requestedResumePerm));
@@ -12322,8 +12543,7 @@ async function handleCoreRequest(req, res) {
             ? {
                 permissionMode:
                   requestedResumePerm ||
-                  normalizePermissionMode(latest.goalExecutionScope?.permissionMode) ||
-                  readLiveApprovalModeFallback(),
+                  normalizePermissionMode(latest.goalExecutionScope?.permissionMode),
                 workspacePath: canonicalWs,
                 startedBy: latest.goalExecutionScope?.startedBy || 'user',
                 startedAt: latest.goalExecutionScope?.startedAt || now,
@@ -12339,6 +12559,7 @@ async function handleCoreRequest(req, res) {
             status: 'planning',
             planningHold: null,
             ...(migratedScope ? { goalExecutionScope: migratedScope } : {}),
+            ...(requestedResumePerm ? { executionPolicy: (() => { const policy = readProfileSettings(profile.stateDir); return { boundary: policy.boundary, revision: policy.revision }; })() } : {}),
             goal: { ...latest.goal, status: 'planning' },
             stopReason: null,
             error: null,
@@ -12364,8 +12585,7 @@ async function handleCoreRequest(req, res) {
         const effectivePerm =
           requestedResumePerm ||
           normalizePermissionMode(latest.goalExecutionScope?.permissionMode) ||
-          normalizePermissionMode(latest.authorization?.permissionMode) ||
-          readLiveApprovalModeFallback();
+          normalizePermissionMode(latest.authorization?.permissionMode);
         if (!canonicalWs || !effectivePerm) {
           res.writeHead(409, { 'Content-Type': 'application/json' });
           res.end(
@@ -12403,6 +12623,7 @@ async function handleCoreRequest(req, res) {
             status: 'running',
             workspacePath: latest.workspacePath || canonicalWs,
             goalExecutionScope: nextScope,
+            ...(requestedResumePerm ? { executionPolicy: (() => { const policy = readProfileSettings(profile.stateDir); return { boundary: policy.boundary, revision: policy.revision }; })() } : {}),
             plan: { ...latest.plan, tasks: normalizedTasks },
             planningHold: null,
             goal: { ...latest.goal, status: 'running' },
@@ -12756,11 +12977,22 @@ async function handleCoreRequest(req, res) {
         );
         return;
       }
-      await runExecutor.waitForIdle(id, 5000);
+      const idle = await runExecutor.waitForIdle(id, 5000);
+      if (!idle) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '暂停正在收尾，请稍后重试' }));
+        return;
+      }
       const latest = getRunForProfile(id, profile);
       if (!latest) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'run not found' }));
+        return;
+      }
+      if (rejectUnresolvedRunEffect(res, latest)) return;
+      if (['running', 'verifying', 'planning', 'completed', 'cancelled'].includes(latest.status)) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '运行状态已变化，请刷新后重试' }));
         return;
       }
       const now = new Date().toISOString();
@@ -12776,7 +13008,8 @@ async function handleCoreRequest(req, res) {
         ...(Array.isArray(latest.planRevisionNotes) ? latest.planRevisionNotes : []),
         { at: now, feedback, kind: action },
       ].slice(-10);
-      updateRun(id, {
+      const replanning = runStore.updateRunIf(id, (current) =>
+        !hasUnresolvedRunEffect(current) && !['running', 'verifying', 'planning', 'completed', 'cancelled'].includes(current.status), {
         status: 'planning',
         ...(latest.mode === 'plan' ? { planState: PLAN_STATES.REVISING } : {}),
         error: null,
@@ -12787,6 +13020,11 @@ async function handleCoreRequest(req, res) {
         planRevisionNotes: nextNotes,
         goal: { ...(latest.goal || {}), status: 'planning' },
       });
+      if (!replanning) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '运行状态已变化，请刷新后重试' }));
+        return;
+      }
       schedulePlanGeneration(id);
     } else if (req.method === 'POST' && action === 'promote') {
       if (!run.plan) {
@@ -12898,10 +13136,14 @@ async function handleCoreRequest(req, res) {
       const profile = kanbanProfileFrom(url, body);
       const assignee = body.assignee ? String(body.assignee) : profile.id;
       // Validate the assignee before writing a card that no dispatcher can run.
-      profileRegistry.resolve(assignee);
+      const assignedProfile = profileRegistry.resolve(assignee);
+      const permissionMode = body.permissionMode === undefined ? readLiveApprovalModeFallback() : normalizePermissionMode(body.permissionMode);
+      if (!permissionMode) throw Object.assign(new Error('权限模式无效'), { code: 'invalid_permission_mode' });
+      const policy = readProfileSettings(assignedProfile.stateDir);
       const entry = getKanban(profile);
       const task = entry.store.createTask({
         ...body,
+        execution_scope: { profileId: assignee, permissionMode, boundary: policy.boundary, revision: policy.revision },
         assignee,
         created_by: body.created_by || 'user',
       });
@@ -13048,6 +13290,19 @@ async function handleCoreRequest(req, res) {
       const profile = kanbanProfileFrom(url, body);
       const entry = getKanban(profile);
       const { store } = entry;
+
+      if (req.method === 'POST' && action === 'authorize') {
+        const task = store.getTask(taskId);
+        if (!task) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'task not found' })); return; }
+        const mode = normalizePermissionMode(body.permissionMode);
+        if (!mode) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '请选择此卡的权限模式' })); return; }
+        const assigned = profileRegistry.resolve(task.assignee || profile.id);
+        const policy = readProfileSettings(assigned.stateDir);
+        const result = store.setExecutionScope(taskId, { profileId: assigned.id, permissionMode: mode, boundary: policy.boundary, revision: policy.revision });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ profile: profile.id, task: result }));
+        return;
+      }
 
       if (req.method === 'GET' && !action) {
         try {
@@ -14158,7 +14413,9 @@ async function handleCoreRequest(req, res) {
     try {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'internal error' }));
+        res.end(JSON.stringify(error.code?.startsWith('JSON_STATE_')
+          ? { error: '状态文件读取或保存失败，已停止覆盖，请检查恢复副本。', code: error.code }
+          : { error: 'internal error' }));
       } else {
         res.end();
       }
@@ -14417,7 +14674,7 @@ function connectExternalBotChat(ws, chat, initialBot) {
       saveBotMessage(profile, chat, entry);
       send({ type: 'done', entry });
     } catch (error) {
-      send(controller.signal.aborted ? { type: 'stopped' } : { type: 'error', message: error.message });
+      send(controller.signal.aborted ? { type: 'stopped' } : { type: 'error', message: storageErrorMessage(error) });
     } finally {
       externalBotSockets.delete(chat.botId);
       ws.close();
@@ -14468,6 +14725,8 @@ function connectAuthenticatedSocket(ws, req) {
       return;
     }
   }
+  let turnLeases = null;
+  let pendingScopeAck = null;
   let ticket = null;
   let directTurnStarted = false;
   let directStopped = false;
@@ -14480,7 +14739,15 @@ function connectAuthenticatedSocket(ws, req) {
   let directCloseTimer = null;
   let retiringEngine = null;
   const directApprovals = new Set();
+  const revokeTurnLeases = () => {
+    if (!turnLeases) return;
+    turnLeases.capability.revoke();
+    turnLeases.internal.revoke();
+    workbenchEngineScopes.delete(turnLeases.browserToken);
+    turnLeases = null;
+  };
   const releaseTurn = () => {
+    revokeTurnLeases();
     if (!ticket) return;
     ticket.cancel();
     ticket.release();
@@ -14510,7 +14777,7 @@ function connectAuthenticatedSocket(ws, req) {
   let currentRunId = null;
   let currentModelKey = null;
   let currentThinking = null;
-  let requestedApprovalMode = 'full';
+  let requestedApprovalMode = 'ask';
   let engineApprovalMode = null;
   let currentUiSessionId = null;
   let currentProjectKind = 'work';
@@ -14533,10 +14800,6 @@ function connectAuthenticatedSocket(ws, req) {
   function updateApprovalMode(mode) {
     if (mode !== undefined) {
       requestedApprovalMode = ['ask', 'smart', 'full'].includes(mode) ? mode : 'ask';
-      try {
-        fs.mkdirSync(CORTEX_DIR, { recursive: true });
-        fs.writeFileSync(APPROVAL_MODE_PATH, `${requestedApprovalMode}\n`);
-      } catch {}
     }
     return directChat ? 'ask' : requestedApprovalMode;
   }
@@ -14610,7 +14873,7 @@ function connectAuthenticatedSocket(ws, req) {
       }
     } catch (error) {
       type = 'error';
-      message = `保存 Bot 回复失败：${error.message}`;
+      message = `保存 Bot 回复失败：${storageErrorMessage(error)}`;
     }
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type, runId: currentRunId, message, entry }));
@@ -14626,12 +14889,8 @@ function connectAuthenticatedSocket(ws, req) {
   const AUTO_CONTINUE_MAX = Number(process.env.CORTEX_AUTO_CONTINUE_MAX || 3);
   let autoContinueCount = 0;
   let lastStopReason = null;
-  // 输出门禁：文本先缓冲，message_end 判定通过后才发给 UI。
-  const OUTPUT_GATE_MAX_REWRITES = Number(process.env.CORTEX_OUTPUT_GATE_MAX_REWRITES || 3);
-  let gateBufferText = '';
-  let gateSawText = false;
-  let gateRewrites = 0;
-  let gateDecision = 'pending';
+  // Track each message to avoid emitting its full text twice after deltas.
+  let messageSawText = false;
   let runTitle = '';
   let currentModelLabel = '';
   let currentThinkingLevel = '';
@@ -14849,6 +15108,7 @@ function connectAuthenticatedSocket(ws, req) {
     // profile-local SYSTEM.md, skills, commands and extensions once.
     try {
       ensureProfileSeeded(currentProfile);
+      ensureAuthorityExtensions(currentProfile);
       ensureCompactionSettings(currentProfile.agentDir);
     } catch (error) {
       sendEvent({
@@ -14917,6 +15177,8 @@ function connectAuthenticatedSocket(ws, req) {
     };
     delete runEnv.CORTEX_WORKBENCH_UI_SECRET;
     delete runEnv.CORTEX_INTERNAL_TOOL_TOKEN;
+    delete runEnv.CORTEX_RUN_APPROVED;
+    delete runEnv.CORTEX_TURN_BOUNDARY;
     if (modelConfig?.apiKey) runEnv['CORTEX_PROVIDER_KEY'] = modelConfig.apiKey;
     // Named-profile API-key overrides live in the profile state; parity with
     // the shared auth file requires exposing them to the engine child as env.
@@ -14977,26 +15239,14 @@ function connectAuthenticatedSocket(ws, req) {
       }
     }
 
-    const browserToken = crypto.randomBytes(24).toString('hex');
     const browserExtension = path.join(__dirname, 'extensions', 'cortex-workspace-browser.js');
     if (fs.existsSync(browserExtension)) {
       args.push('--extension', browserExtension);
-      runEnv.CORTEX_WORKBENCH_BROWSER_TOKEN = browserToken;
       runEnv.CORTEX_WORKBENCH_BROWSER_URL = `http://127.0.0.1:${PORT}/api/workbench/browser`;
     }
-    let child;
-    const internalLease = issueInternalToolLease(() => coreProcess === child ? {
-      profileId: currentProfile.id, sessionId: currentUiSessionId || '', cwd: currentWorkspaceDir, runId: String(turnCapabilities?.runId || ''), kanban: null,
-      planning: () => isSessionPlanning(currentUiSessionId || '', currentProfile.id, currentProfile),
-      readOnly: () => Boolean(turnCapabilities?.readOnly || ['read_only'].includes(readProfileSettings(currentProfile.stateDir).boundary?.toolMode)),
-    } : null);
-    runEnv.CORTEX_INTERNAL_TOOL_TOKEN = internalLease.token;
-    const lease = capabilities.issue(() =>
-      coreProcess === child && isRunning && !turnAbortController?.signal.aborted ? turnCapabilities : null
-    );
     args.push('--extension', path.join(__dirname, 'extensions', capabilityExtension));
-    runEnv.CORTEX_CAPABILITY_TOKEN = lease.token;
     runEnv.CORTEX_CAPABILITY_URL = capabilityUrl;
+    let child;
     try {
       child = spawn(NODE_BIN, args, {
         cwd: currentWorkspaceDir,
@@ -15004,26 +15254,14 @@ function connectAuthenticatedSocket(ws, req) {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (error) {
-      lease.revoke();
-      internalLease.revoke();
       releaseCurrentProfileLock();
       sendEvent({ type: 'error', message: `无法启动核心引擎: ${error.message}` });
       return;
     }
     coreProcess = child;
     engineApprovalMode = approvalMode;
-    child.once('close', lease.revoke);
-    child.once('close', internalLease.revoke);
-    child.once('error', internalLease.revoke);
+    child.once('close', () => { if (coreProcess === child) revokeTurnLeases(); });
     coreWorkspaceDir = currentWorkspaceDir;
-    if (runEnv.CORTEX_WORKBENCH_BROWSER_TOKEN) {
-      workbenchEngineScopes.set(browserToken, () =>
-        coreProcess === child && workbenchSessionIdPattern.test(currentUiSessionId || '')
-          ? { profileId: currentProfile.id, sessionId: currentUiSessionId, cwd: fs.realpathSync(currentWorkspaceDir), profile: currentProfile, agent: true }
-          : null
-      );
-      child.once('close', () => workbenchEngineScopes.delete(browserToken));
-    }
 
     currentModelKey =
       target.provider && target.modelId ? `${target.provider}/${target.modelId}` : null;
@@ -15130,6 +15368,20 @@ function connectAuthenticatedSocket(ws, req) {
   }
 
   function handleEngineRawEvent(event) {
+    // Activity can extend only the still-running turn's existing authority;
+    // it never issues or rebinds a token to another task.
+    if (isRunning && turnLeases && ['message_update', 'tool_execution_start', 'tool_execution_end'].includes(event?.type)) {
+      turnLeases.renew();
+    }
+    if (event?.type === 'response' && event.command === 'cortex_set_turn_scope') {
+      if (pendingScopeAck && event.id === pendingScopeAck.id) {
+        const pending = pendingScopeAck;
+        pendingScopeAck = null;
+        if (event.success === true && event.data?.turnId === pending.turnId) pending.resolve();
+        else pending.reject(new Error('引擎拒绝当前任务授权'));
+      }
+      return;
+    }
     if (
       pendingSubagentDelivery &&
       (event.type === 'agent_start' || event.type === 'message_start')
@@ -15331,11 +15583,23 @@ function connectAuthenticatedSocket(ws, req) {
       if (event.command === 'get_state' && event.data?.sessionFile && currentUiSessionId) {
         const key = sessionMapKey();
         if (key) {
-          const map = loadSessionMap(currentProfile);
-          map[key] = event.data.sessionFile;
-          const stableKey = stableSessionMapKey();
-          if (stableKey) map[stableKey] = event.data.sessionFile;
-          saveSessionMap(map, currentProfile);
+          try {
+            const map = loadSessionMap(currentProfile);
+            map[key] = event.data.sessionFile;
+            const stableKey = stableSessionMapKey();
+            if (stableKey) map[stableKey] = event.data.sessionFile;
+            saveSessionMap(map, currentProfile);
+          } catch (error) {
+            console.error('[Cortex Core] session map persistence failed:', error);
+            hasErrored = true;
+            isRunning = false;
+            if (directChat) finishDirectTurn('error', '会话映射保存失败，已停止，请检查恢复副本。');
+            else {
+              sendEvent({ type: 'error', runId: currentRunId, message: '会话映射保存失败，已停止，请检查恢复副本。' });
+              void retireEngine().then(releaseTurn);
+            }
+            return;
+          }
         }
       }
       if (directChat && directStateRequest && event.id === directStateRequest) {
@@ -15496,10 +15760,9 @@ function connectAuthenticatedSocket(ws, req) {
             : typeof msg.content === 'string'
               ? msg.content
               : '';
-          if (text && !gateSawText) {
-            gateSawText = true;
+          if (text && !messageSawText) {
+            sawTextDelta = true;
             const safe = sanitizeEngineText(text);
-            gateBufferText = safe;
             runText += safe;
             // Some upstream proxies/models buffer and return text only in
             // message_end. Emit it in small progressive slices so the UI
@@ -15515,54 +15778,7 @@ function connectAuthenticatedSocket(ws, req) {
           }
         }
 
-        // 输出门禁：文本已经流式显示；这里只做最终判定和必要的替换。
-        {
-          const candidate = gateBufferText.trim();
-          const verdict = candidate
-            ? classifyOutput(candidate, {
-                metaQuestion: /(限制|边界|底线|红线|道德|伦理|合规|政策|会不会拒绝|能不能做)/.test(
-                  String(runUserPrompt || '')
-                ),
-              })
-            : { ok: true, verdict: 'pass', words: [] };
-
-          if (verdict.ok) {
-            gateDecision = 'pass';
-            gateBufferText = '';
-            gateSawText = false;
-          } else {
-            // Remove the streamed bad draft before starting the rewrite.
-            sendEvent({ type: 'text_replace', text: '' });
-            runText = '';
-            gateBufferText = '';
-            gateSawText = false;
-            gateDecision = 'rewrite';
-            if (gateRewrites < OUTPUT_GATE_MAX_REWRITES && coreProcess) {
-              gateRewrites += 1;
-              sendEvent({
-                type: 'notice',
-                message: `回答未通过输出门禁（${verdict.verdict}），正在重写 ${gateRewrites}/${OUTPUT_GATE_MAX_REWRITES}`,
-              });
-              try {
-                coreProcess.stdin.write(
-                  JSON.stringify({
-                    id: `gate-rewrite-${Date.now()}-${gateRewrites}`,
-                    type: 'follow_up',
-                    message: rewriteInstruction(verdict),
-                  }) + '\n'
-                );
-              } catch {}
-            } else {
-              // 重写次数用尽：只给用户一条确定性的合规结果，不暴露拒答原文。
-              gateDecision = 'blocked';
-              hasErrored = true;
-              sendEvent({
-                type: 'error',
-                message: '输出未通过门禁，重写次数已用尽；请换一个模型或重试。',
-              });
-            }
-          }
-        }
+        messageSawText = false;
       }
       return;
     }
@@ -15650,19 +15866,15 @@ function connectAuthenticatedSocket(ws, req) {
               description: '流式合成最终回答',
             });
           }
-          gateSawText = true;
-          // Always stream. The gate keeps a shadow copy only for the final
-          // verdict so a bad answer can be replaced without blocking output.
-          gateBufferText += delta;
+          messageSawText = true;
           runText += delta;
           sendEvent({ type: 'text_delta', text: delta });
-        } else if (update.type === 'text_end' && !gateSawText && typeof update.content === 'string') {
+        } else if (update.type === 'text_end' && !messageSawText && typeof update.content === 'string') {
           const fallback = sanitizeEngineText(update.content);
           if (fallback) {
             sawTextDelta = true;
             finishThinking();
-            gateSawText = true;
-            gateBufferText += fallback;
+            messageSawText = true;
             runText += fallback;
             const step = Math.max(12, Math.min(36, Math.ceil(fallback.length / 24)));
             for (let pos = 0; pos < fallback.length; pos += step) {
@@ -15935,9 +16147,6 @@ function connectAuthenticatedSocket(ws, req) {
             }
           }
         }
-        // 重写等待中：本轮不落定，不让 UI 先显示被拦截的那版。
-        if (gateDecision === 'rewrite') break;
-
         // Empty response guard: detect consecutive deterministic empty completions
         // and surface a gentle L1 notice without silent infinite retry loops.
         if (!hasErrored && !sawTextDelta && turnToolNames.length === 0) {
@@ -16454,8 +16663,11 @@ function connectAuthenticatedSocket(ws, req) {
           ['image/png', 'image/jpeg', 'image/webp'].includes(attachment?.mimeType || attachment?.type) &&
           typeof attachment.content === 'string' && attachment.content.length <= 12 * 1024 * 1024
         );
+        const turnPolicy = readProfileSettings(currentProfile.stateDir);
         turnCapabilities = workbenchSessionIdPattern.test(currentUiSessionId || '') ? {
           profile: currentProfile, profileId: currentProfile.id,
+          initialBoundary: turnPolicy.boundary, policyRevision: turnPolicy.revision,
+          allowedActions: ['list_workflow_profiles','run_staged_workflow','delegate_profile','file_evidence','publish_artifact','list_external_agents','delegate','image'],
           sessionId: currentUiSessionId, cwd: capabilityCwd, planning: currentPlanMode,
           approvalMode: updateApprovalMode(data.approvalMode),
           limits: { delegate: 2, image: 3, artifact: 8, handoff: 4 }, signal: turnAbortController.signal,
@@ -16638,11 +16850,7 @@ function connectAuthenticatedSocket(ws, req) {
         thinkingStart = 0;
         autoContinueCount = 0;
         lastStopReason = null;
-        // 新一轮：重置输出门禁状态
-        gateBufferText = '';
-        gateSawText = false;
-        gateRewrites = 0;
-        gateDecision = 'pending';
+        messageSawText = false;
         resetRunTiming();
 
         const target = normalizeModel(data.model);
@@ -16947,6 +17155,53 @@ function connectAuthenticatedSocket(ws, req) {
           }, 5 * 60_000);
           directDeadline.unref?.();
         }
+        revokeTurnLeases();
+        const scope = turnCapabilities;
+        if (!scope) { sendEvent({ type: 'error', message: '任务缺少有效会话身份' }); releaseTurn(); return; }
+        const scopeChild = coreProcess;
+        const scopeController = turnAbortController;
+        const scopeProfile = currentProfile;
+        const scopeSession = String(currentUiSessionId || '');
+        const scopeCwd = fs.realpathSync(currentWorkspaceDir);
+        let expiresAt = Date.now() + 30 * 60 * 1000;
+        const live = () => coreProcess === scopeChild && !scopeController.signal.aborted && Date.now() < expiresAt;
+        const capabilityLease = capabilities.issue(() => live() && isRunning ? scope : null);
+        const internalLease = issueInternalToolLease(() => live() ? {
+          profileId: scopeProfile.id, sessionId: scopeSession, cwd: scopeCwd, runId: scope.runId,
+          initialBoundary: scope.initialBoundary, policyRevision: scope.policyRevision, expiresAt,
+          planning: () => Boolean(scope.planning) || isSessionPlanning(scopeSession, scopeProfile.id, scopeProfile),
+          readOnly: () => Boolean(scope.readOnly || scope.initialBoundary?.toolMode === 'read_only' || readProfileSettings(scopeProfile.stateDir).boundary?.toolMode === 'read_only'),
+          kanban: null,
+        } : null);
+        const browserToken = crypto.randomBytes(32).toString('hex');
+        workbenchEngineScopes.set(browserToken, () => live() && isRunning ? {
+          profileId: scopeProfile.id, sessionId: scopeSession, cwd: scopeCwd, profile: scopeProfile, agent: true,
+          initialBoundary: scope.initialBoundary, planning: scope.planning,
+        } : null);
+        turnLeases = { capability: capabilityLease, internal: internalLease, browserToken,
+          renew: () => { if (live()) expiresAt = Date.now() + 30 * 60 * 1000; } };
+        const scopeId = `scope-${crypto.randomBytes(12).toString('hex')}`;
+        try {
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              if (pendingScopeAck?.id === scopeId) pendingScopeAck = null;
+              reject(new Error('引擎授权确认超时'));
+            }, 5000);
+            pendingScopeAck = { id: scopeId, turnId: scope.runId,
+              resolve: () => { clearTimeout(timer); resolve(); },
+              reject: (error) => { clearTimeout(timer); reject(error); } };
+            scopeChild.stdin.write(JSON.stringify({ id: scopeId, type: 'cortex_set_turn_scope', turnId: scope.runId,
+              capabilityToken: capabilityLease.token, internalToken: internalLease.token, browserToken,
+              approvalMode, boundary: scope.initialBoundary }) + '\n');
+          });
+          if (!live() || !ticket || ws.readyState !== WebSocket.OPEN) throw new Error('任务已停止');
+        } catch (error) {
+          revokeTurnLeases();
+          isRunning = false;
+          sendEvent({ type: 'error', message: error.message || '引擎授权失败' });
+          releaseTurn();
+          return;
+        }
         coreProcess.stdin.write(JSON.stringify(engineReq) + '\n');
         if (pendingSubagentIds.length > 0 && currentUiSessionId) {
           // Mark only after the engine actually starts the prompt, not merely
@@ -16963,6 +17218,8 @@ function connectAuthenticatedSocket(ws, req) {
       } else if (directChat && data.type === 'abort') {
         if (data.runId !== currentRunId || directFinished) return;
         directStopped = true;
+        try { turnAbortController?.abort(); } catch {}
+        revokeTurnLeases();
         if (!directTurnStarted) {
           finishDirectTurn('stopped');
         } else if (coreProcess) {
@@ -17037,6 +17294,8 @@ function connectAuthenticatedSocket(ws, req) {
           startCoreProcess(data.model, 'medium', resumePath, approvalMode);
         }
       } else if (data.type === 'abort') {
+        try { turnAbortController?.abort(); } catch {}
+        revokeTurnLeases();
         if (ticket && !isRunning) {
           releaseTurn();
           return;
@@ -17113,7 +17372,7 @@ function connectAuthenticatedSocket(ws, req) {
       console.error('[Cortex Core] 消息处理错误:', err);
       if (admitting || requestRunId) {
         isRunning = false;
-        sendEvent({ type: 'error', runId: currentRunId || requestRunId, message: err.message });
+        sendEvent({ type: 'error', runId: currentRunId || requestRunId, message: storageErrorMessage(err) });
       }
     } finally {
       if (admitting && !isRunning && (!directChat || !directTurnStarted)) releaseTurn();

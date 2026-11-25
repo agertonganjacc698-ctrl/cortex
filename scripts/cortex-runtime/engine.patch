@@ -2579,3 +2579,46 @@ index 99bbead..92ebf4a 100644
  	private getCompactionTokenSetting(
  		field: keyof CompactionModelOverride,
  		model?: Pick<Model<string>, "provider" | "id">,
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+index afd8267..53a64c6 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+@@ -402,6 +402,25 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		const id = command.id;
+ 
+ 		switch (command.type) {
++            case "cortex_set_turn_scope": {
++                if (!session.isIdle || session.isCompacting) return error(id, command.type, "session is busy");
++                if (!command.id || !/^[A-Za-z0-9._:-]{1,200}$/.test(command.turnId) ||
++                    ![command.capabilityToken, command.internalToken, command.browserToken].every((token) => typeof token === "string" && /^[a-f0-9]{48,128}$/.test(token)) ||
++                    !["ask", "smart", "full"].includes(command.approvalMode) ||
++                    !command.boundary || typeof command.boundary !== "object" || Array.isArray(command.boundary) ||
++                    !["full", "read_only", "no_shell", "custom"].includes(String(command.boundary.toolMode)) ||
++                    !["allowedTools", "disallowedTools", "blockedCommands", "handoffTargets"].every((key) => Array.isArray(command.boundary[key]) && (command.boundary[key] as unknown[]).every((value) => typeof value === "string")) ||
++                    JSON.stringify(command.boundary).length > 32768) {
++                    return error(id, command.type, "invalid turn scope");
++                }
++                process.env.CORTEX_CAPABILITY_TOKEN = command.capabilityToken;
++                process.env.CORTEX_INTERNAL_TOOL_TOKEN = command.internalToken;
++                process.env.CORTEX_WORKBENCH_BROWSER_TOKEN = command.browserToken;
++                process.env.CORTEX_RUN_APPROVAL_MODE = command.approvalMode;
++                process.env.CORTEX_TURN_ID = command.turnId;
++                process.env.CORTEX_TURN_BOUNDARY = JSON.stringify(command.boundary);
++                return success(id, command.type, { turnId: command.turnId });
++            }
+ 			// =================================================================
+ 			// Prompting
+ 			// =================================================================
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-types.ts b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+index 7fc7151..69b4cd9 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-types.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-types.ts
+@@ -18,6 +18,8 @@ import type { SourceInfo } from "../../core/source-info.ts";
+ // ============================================================================
+ 
+ export type RpcCommand =
++	// Cortex host-only scoped turn credentials (never part of a prompt).
++	| { id: string; type: "cortex_set_turn_scope"; turnId: string; capabilityToken: string; internalToken: string; browserToken: string; approvalMode: "ask" | "smart" | "full"; boundary: Record<string, unknown> }
+ 	// Prompting
+ 	| { id?: string; type: "prompt"; message: string; images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
+ 	| { id?: string; type: "steer"; message: string; images?: ImageContent[] }

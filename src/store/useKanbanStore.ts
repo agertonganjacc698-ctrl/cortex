@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useProfileStore, DEFAULT_PROFILE_ID } from './useProfileStore';
+import { useSettingsStore } from './useSettingsStore';
 import {
   KanbanApiError,
   block as blockRequest,
@@ -444,6 +445,7 @@ export const useKanbanStore = create<KanbanStore>((set, get) => {
       const ok = await withAction('create', '创建任务', async () => {
         created = await createTaskRequest(profile, {
           ...input,
+          permissionMode: input.permissionMode || useSettingsStore.getState().approvalMode,
           assignee: input.assignee || profile,
         });
         if (currentProfile() !== profile) return;

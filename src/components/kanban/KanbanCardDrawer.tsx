@@ -9,6 +9,7 @@ import {
   KANBAN_WORKSPACE_KIND_LABELS,
   acceptanceCriterionLabel,
   approveRunPlan,
+  authorizeTask,
   canManuallyComplete,
   cancelRun,
   formatKanbanDuration,
@@ -244,6 +245,9 @@ export const KanbanCardDrawer: React.FC = () => {
   const [goalNote, setGoalNote] = useState('');
   const [goalBusy, setGoalBusy] = useState(false);
   const [goalError, setGoalError] = useState<string | null>(null);
+  const [cardPermission, setCardPermission] = useState<KanbanRunPermissionMode>('ask');
+  const [cardAuthBusy, setCardAuthBusy] = useState(false);
+  const [cardAuthError, setCardAuthError] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<KanbanGoalRun | null>(null);
   const [runDetailLoading, setRunDetailLoading] = useState(false);
   const [runDetailError, setRunDetailError] = useState<string | null>(null);
@@ -1451,6 +1455,20 @@ export const KanbanCardDrawer: React.FC = () => {
                       className={inputClass}
                     />
                   </div>
+                  {(!task.execution_scope || task.execution_scope.profileId !== (task.assignee || profileId) || (task.status === 'blocked' && task.execution_scope.permissionMode === 'ask')) && task.status !== 'running' && (
+                    <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2">
+                      <p className="text-[10px] text-amber-800">此任务需要当前执行人的权限。请选择此卡权限并确认，然后解除阻塞；ask 模式不能无人值守执行。</p>
+                      <SelectMenu value={cardPermission} options={KANBAN_RUN_PERMISSION_MODES.map((mode) => ({ value: mode, label: mode }))}
+                        onChange={(value) => setCardPermission(value as KanbanRunPermissionMode)} ariaLabel="此卡权限" disabled={cardAuthBusy} />
+                      <button type="button" className={smallButtonClass} disabled={cardAuthBusy} onClick={() => {
+                        setCardAuthBusy(true); setCardAuthError(null);
+                        void authorizeTask(profileId, task.id, cardPermission).then(() => openTask(task.id))
+                          .catch((error) => setCardAuthError(error instanceof Error ? error.message : String(error)))
+                          .finally(() => setCardAuthBusy(false));
+                      }}>确认此卡权限</button>
+                      {cardAuthError && <p className="text-[10px] text-rose-700">{cardAuthError}</p>}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
