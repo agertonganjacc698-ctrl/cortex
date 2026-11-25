@@ -1,6 +1,6 @@
 # F04：保存失败可见，保留待提交内容
 
-2026-11-26（Asia/Shanghai）· `in_progress / read_only_inventory`。用户已授权第一阶段；当前先盘点，待总控冻结 F01 代码门禁后实施。
+2026-11-26（Asia/Shanghai）· `accepted / code_engineering`。实现完成，总控独立 26/26 定向/相关回归通过，见 [总控报告](../reports/F04-control-review.md)；原生 UI/剪贴板、候选和用户验收未完成。以下盘点与放行是过程记录。
 
 ## 上下文与范围
 
@@ -25,3 +25,13 @@
 - 回退保留原格式及 pending 导出能力，不能重新吞错。报告必须分清单元/集成/真实 UI，交付后由总控独立审计。
 
 先交只读方案；总控确认不与 F01 回归冲突后再发实施指令。
+
+## 总控实施放行（2026-11-26）
+
+F01 工程基线 `73af954`，核心 708/708；允许 F04 开始实施。`f01_client` 唯一写 `useChatStore.ts`、`chatPersistence.ts`、必要窄保存状态模块/提示 UI（优先独立组件）、自己测试/报告。不得改 F02 的 Core、cortexEngine、useGoalRunStore、FloatingInput、RunPanel、useSettingsStore、src/types/index.ts；碰到类型/字段需求交总控协调。F02 可能给 ChatSession 增授权元数据，F04 序列化/合并必须保留合法未知字段。
+
+- 认可按 Profile 保存 pending、generation、单在途、删除意图和有限重试；新建在途删除反例必须真实故障注入，不只 toast。
+- 本地快照与身份优先在**同一次 localStorage.setItem 的 envelope** 内绑定，追加可向后读取的 profile 元数据即可；不要用失效标记→快照→新标记三次写来模拟事务。保留旧 key/旧格式读取和有依据的迁移；不能从错误标记把别的 Profile 内容迁入。若需要字段请放持久化 envelope 的附加字段，避免与 F02 ChatSession 类型冲突。
+- 明确区分“本机缓存已保存”和“Core 已确认”；双失败时保留内存快照并提示关闭风险及复制/导出。恢复/重试作用原 Profile，不在当前 Profile 展示另一个 Profile 内容。退出时只做有界尽力保存，不保证页面销毁后内存仍在。
+- 不新增服务端 CAS/全量迁库/跨窗口同步框架；F08 留后续。旧删除/项目 tombstone 语义和 Bot 独立路径保持。
+- 从已知反例写定向测试并执行，报告当前指纹、边界、实际结果、遗留产物。构建及完整回归由总控按共享集成时点组织，不反复全量测试。

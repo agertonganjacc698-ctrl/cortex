@@ -1,3 +1,4 @@
+import { ChatSaveNotice } from './components/persistence/ChatSaveNotice';
 import React, { useEffect, useState } from 'react';
 import { WindowTitleBar } from './components/layout/WindowTitleBar';
 import { Sidebar } from './components/sidebar/Sidebar';
@@ -206,6 +207,8 @@ export const App: React.FC = () => {
       {/* ================= Layer 1: Unified Window Chrome Titlebar ================= */}
       {/* Spans full window width: traffic lights space + navigation buttons + center doc title + layout toggles */}
       <WindowTitleBar />
+
+      <ChatSaveNotice />
 
       {coreError && (
         <div className="mx-4 mt-2 rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-2 text-[11px] text-amber-800 flex items-center gap-2 shrink-0">

@@ -41,6 +41,7 @@ export const CORE_TEST_SUITES = Object.freeze([
   'scripts/test-f01-control-plane-auth.mjs',
   'scripts/test-f01-client-auth.mjs',
   'scripts/test-f01-subagent-auth.mjs',
+  'scripts/test-f04-chat-save.mjs',
   // 3. External agent protocols (mocked ACP / Codex / Claude Code)
   'scripts/test-external-agent-connections.mjs',
   'scripts/test-local-agent-protocols.mjs',

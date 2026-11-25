@@ -1,3 +1,4 @@
+import { useChatSaveStatus, getChatDeletionIntents, setChatDeletionIntents } from '../lib/chatSaveStatus';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { ChatSession, Message, AttachmentFile } from '../types';
@@ -115,47 +116,103 @@ function disposeSessionRuntime(sessionId: string) {
 // second. Serializing every session on every token is the main source of UI
 // stalls in long chats, so writes are coalesced and flushed on page hide.
 let chatPersistTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingChatPersist: { name: string; value: unknown } | null = null;
-
-function flushChatPersist() {
-  if (!pendingChatPersist) return;
-  const { name, value } = pendingChatPersist;
-  pendingChatPersist = null;
-  if (chatPersistTimer) {
-    clearTimeout(chatPersistTimer);
-    chatPersistTimer = null;
-  }
+function readStoredChatEnvelope() {
+  const raw = window.localStorage.getItem('cortex-chat-clean-v4');
+  return raw ? JSON.parse(raw) : null;
+}
+function legacyOwner(envelope: any): string {
+  return typeof envelope?.cortexProfileId === 'string' ? envelope.cortexProfileId
+    : window.localStorage.getItem('cortex-chat-profile') || DEFAULT_PROFILE_ID;
+}
+export function storedChatSnapshot(profile: string): any | null {
   try {
-    window.localStorage.setItem(name, JSON.stringify(value));
-  } catch {}
+    const envelope = readStoredChatEnvelope();
+    if (!envelope) return null;
+    if (envelope.cortexProfiles?.[profile]) return envelope.cortexProfiles[profile];
+    return legacyOwner(envelope) === profile ? envelope : null;
+  } catch { return null; }
+}
+function initialLocalWriteProfile(): string | null {
+  const selected = useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
+  try {
+    const envelope = readStoredChatEnvelope();
+    if (!envelope) return selected;
+    const snapshot = envelope.cortexProfiles?.[selected] || (legacyOwner(envelope) === selected ? envelope : null);
+    if (snapshot && Array.isArray(snapshot.cortexDeletedIds)) setChatDeletionIntents(selected, snapshot.cortexDeletedIds.map(String));
+    return snapshot ? selected : null;
+  } catch { return null; }
+}
+let localWriteProfile: string | null = initialLocalWriteProfile();
+const pendingChatPersist = new Map<string, { name: string; value: unknown }>();
+
+export function setChatPersistenceProfile(profile: string | null) { localWriteProfile = profile; }
+export function storedChatDeletedIds(profile: string): string[] {
+  const snapshot = storedChatSnapshot(profile);
+  return Array.isArray(snapshot?.cortexDeletedIds) ? snapshot.cortexDeletedIds.map(String) : [];
+}
+export function hasChatPersistenceProfile(profile: string) { return localWriteProfile === profile; }
+export function storedChatProfileId(): string | null {
+  try {
+    const envelope = readStoredChatEnvelope();
+    const selected = useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
+    if (envelope?.cortexProfiles?.[selected]) return selected;
+    return envelope ? legacyOwner(envelope) : null;
+  } catch { return null; }
 }
 
-/**
- * Write the pending throttled chat snapshot now. Profile switching uses this
- * so the local snapshot and its profile marker cannot be observed apart.
- */
-export function flushChatStatePersistence() {
-  flushChatPersist();
+function flushChatPersist() {
+  if (chatPersistTimer) { clearTimeout(chatPersistTimer); chatPersistTimer = null; }
+  const profile = localWriteProfile;
+  if (!profile) return;
+  const pending = pendingChatPersist.get(profile);
+  if (!pending) return;
+  try {
+    // Zustand's state/version envelope remains readable by existing clients;
+    // identity and snapshot are committed by the same setItem operation.
+    const previous = readStoredChatEnvelope();
+    const profiles = { ...(previous?.cortexProfiles || {}) };
+    if (previous?.state) {
+      const previousOwner = legacyOwner(previous);
+      profiles[previousOwner] = { state: previous.state, version: previous.version, cortexDeletedIds: previous.cortexDeletedIds || [] };
+    }
+    const value = pending.value as { state: unknown; version?: number };
+    profiles[profile] = { state: value.state, version: value.version, cortexDeletedIds: getChatDeletionIntents(profile) };
+    const envelope = { ...value, cortexProfileId: profile, cortexDeletedIds: getChatDeletionIntents(profile), cortexProfiles: profiles };
+    window.localStorage.setItem(pending.name, JSON.stringify(envelope));
+    if (pendingChatPersist.get(profile) === pending) pendingChatPersist.delete(profile);
+    useChatSaveStatus.getState().setChannel(profile, 'local', 'saved');
+  } catch {
+    useChatSaveStatus.getState().setChannel(profile, 'local', 'failed');
+  }
+}
+
+export function flushChatStatePersistence() { flushChatPersist(); }
+export function getPendingLocalSnapshot(profile: string) { return pendingChatPersist.get(profile)?.value; }
+export function retryLocalChatPersistence(profile: string) {
+  if (profile === localWriteProfile) flushChatPersist();
 }
 
 const throttledChatStorage = {
   getItem: (name: string) => {
     try {
       const raw = window.localStorage.getItem(name);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+      if (!raw) return null;
+      const envelope = JSON.parse(raw);
+      const profile = useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
+      const snapshot = envelope.cortexProfiles?.[profile] || (legacyOwner(envelope) === profile ? envelope : null);
+      return snapshot || null;
+    } catch { return null; }
   },
   setItem: (name: string, value: unknown) => {
-    pendingChatPersist = { name, value };
+    const profile = localWriteProfile;
+    if (!profile) return;
+    pendingChatPersist.set(profile, { name, value });
+    useChatSaveStatus.getState().setChannel(profile, 'local', 'pending');
     if (chatPersistTimer) return;
     chatPersistTimer = setTimeout(flushChatPersist, 400);
   },
   removeItem: (name: string) => {
-    try {
-      window.localStorage.removeItem(name);
-    } catch {}
+    try { window.localStorage.removeItem(name); } catch {}
   },
 };
 
@@ -233,8 +290,10 @@ export const useChatStore = create<ChatStore>()(
         ),
 
       get messages() {
-        const sessions = get().sessions || [];
-        const active = sessions.find((s) => s.id === get().activeSessionId);
+        const state = get();
+        if (!state) return [];
+        const sessions = state.sessions || [];
+        const active = sessions.find((s) => s.id === state.activeSessionId);
         return active ? active.messages : [];
       },
 

@@ -25,3 +25,20 @@
 ## 核查与未验项
 
 实际只运行 `git branch --show-current`、`git rev-parse HEAD`、`git status --short`、`git diff -- src/lib/chatPersistence.ts`、`rg`、`nl`/`sed`、`shasum -a 256` 等只读命令；未启动服务、模型、浏览器或测试，未读取真实聊天/凭据。上述反例是按源码时序得到的推断，不作为动态复现或安全验收通过。未建立本任务隔离运行目录、无本任务进程/端口；前一 F01 临时目录按其报告保留。回退仅删除本报告或逐项恢复后续经授权改动，不覆盖 F01/总控修改。下一步待总控固定 F01 门禁并核定具体写入范围后实施和运行合成故障测试；损坏存储保护由 F05，服务端权威版本/跨窗口一致性由 F08 另行处理。
+
+## F04 实施与定向验证（2026-11-26）
+
+总控放行后基线 HEAD `73af954ca7902193825c1b9c207d1c49c485560d`，F01 工程基线已提交；F02/F05/F06 在共享工作区并行修改其文件。本窗口实际修改 `src/store/useChatStore.ts`、`src/lib/chatPersistence.ts`、`src/App.tsx`；新增 `src/lib/chatSaveQueue.ts`、`src/lib/chatSaveStatus.ts`、`src/components/persistence/ChatSaveNotice.tsx`、`scripts/test-f04-chat-save.mjs` 与 `scripts/f04-restart-fixture.mjs`。没有修改任务卡禁止写入的 F02 源文件，没有提交或切分支。
+
+- 原 `cortex-chat-clean-v4` Zustand `state/version` 保持可读；每次一次 setItem 的 envelope 带 `cortexProfileId`、未确认的 `cortexDeletedIds` 和 `cortexProfiles` Profile 分片。原 key 的 legacy 默认快照与旧 marker 继续按原归属规则读取；分片读取按选定 Profile 隔离，B 写入不会挤掉 A 的已保存快照。写失败保留原 envelope 与内存 pending。分片增大缓存占用，配额失败会显示，不静默删除其它 Profile；跨窗口对同一 localStorage key 的竞争仍待 F08。
+- 每个 Profile 的 Core 队列保留快照、删除意图和 generation，单窗口同 Profile 一个请求在途；新改动不会被旧响应确认，失败保留待提交内容，最多三次自动尝试并提供手动重试。Core PUT 最长等待 8 秒，中止信号传递给 fetch；必须 HTTP 成功且 JSON `success === true` 才确认。项目删除请求同样有 8 秒超时并校验 success 与项目标识。超时或断线后服务端是否已写可能未知，重试使用既有 merge/tombstone 协议；不能称为跨窗口 CAS 或 exactly-once。
+- 切 Profile 时保留原 Profile 的待处理内容；重新加载时合并同 Profile 缓存和内存 pending 并过滤已有删除意图/服务端墓碑。GET 加 5 秒超时；加载时的用户改动暂存内存、可复制，并在完成加载后合并。Bot 私有 ID 和 `bot-*` 保留命名空间不转为 Work 删除墓碑。修复现有 Zustand 同步 hydration 展开 `messages` getter 时 store 尚未初始化导致读取旧缓存失败的问题。
+- 独立提示显示各 Profile 的本地/Core 状态、重试入口及当前 Profile 内容复制入口，其他 Profile 只显示标识和状态，不显示聊天正文；内存独有内容提示关闭风险。复制失败会显示错误。pagehide 仅尽力发出并保留未确认状态，不保证 WebView 已销毁后内存存在。
+
+实际验证：
+
+1. `node --test scripts/test-f04-chat-save.mjs` 退出 0，15/15：本地配额失败/恢复、Core 500/断网/401、双路失败/恢复数据、仅 HTTP 200 但未确认、永不响应/abort/重试、在途新会话删除墓碑、分 Profile 独立队列、失败 A→B→A、A Core 失败→B 本地成功→新进程恢复 A 且不载入 B、持久删除元数据、加载中编辑、legacy 默认缓存与其他 Profile 拒绝、Bot 删除保护、失败提示不被新编辑掩盖。fixture 使用合成浏览器存储与 mock fetch；新进程测试真正重新加载 store 模块，但不是原生/浏览器产品验收。
+2. `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-rewind-client-scope.mjs` 退出 0，11/11；有原 harness EventTarget MaxListenersExceededWarning。`pnpm exec tsc --noEmit` 和针对已跟踪 F04 源文件的 `git diff --check` 均退出 0。没有按总控要求重复执行完整构建或全量回归；真实 Core 写失败、真实系统剪贴板、原生/浏览器 UI、多窗口竞争及同版候选未验。
+3. 当前内容指纹：`src/App.tsx` 4b2f18f0e00854ed0c8114114f11db95c6352f3eadd9da419f6f472f5436ce12；`src/lib/chatPersistence.ts` edc733fcad1f11dd880ad472fd5dcad0e33269c6511b4ac8976c12116003ac56；`src/lib/chatSaveQueue.ts` bd3c6d871ed2b1378c18fc996a7282b0b241fe143ffba799359c9ed5872774aa；`src/lib/chatSaveStatus.ts` 60028fe12431cc659449cd9435fb07877d3600b837829e337b2d603e32791d28；`src/store/useChatStore.ts` a2cd0cacb93becd4c6c887c8c7ef31545f814876ba6a2853b14f5a7a7f2a31a0；`src/components/persistence/ChatSaveNotice.tsx` d6a438d3d179ceed68c2bbf94e28e1a5175a6e0960a60ea6c71577f8bdcf955a；`scripts/test-f04-chat-save.mjs` 3d2bf83caed96a3a48b0907347273f2976f88cd084dee65832fda10072f837e0；`scripts/f04-restart-fixture.mjs` 800d83f78122ec73fb0ab51635ca7b5e8235c9563df99cd872528ce03b2ac0fe。
+
+无本任务后台进程或端口；测试子进程均已退出。未读取真实用户聊天/凭据、调用模型、清理旧产物或替换安装包。交付状态为供总控审计，测试通过、代码工程接受、原生候选和用户接受分开记录。下一步由总控独立审查快照分片、并发删除和超时后未知结果，纳入同版测试与最终集成；F05/F08 的损坏保护、权威版本和跨窗口冲突不在本修复中。回退仅针对本窗口文件，不能覆盖其他并行窗口的变更或删除待保存用户内容。
