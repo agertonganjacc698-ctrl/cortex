@@ -29,7 +29,7 @@ const PATCH_PATH = path.join(CORTEX_RUNTIME_DIR, 'engine.patch');
 const BUILD_SCRIPT = path.join(REPO_ROOT, 'scripts', 'build-cortex-runtime.mjs');
 
 const PINNED_PATCH_SHA256 =
-  'a73e347bd7f62d8ac2b3a100867a6501ebab74b1bfcc800f082cdde0506e295c';
+  '93b73e652498cd10c84beb8a012f2717c2e700701d4c633e6d587c0795447fa4';
 
 const EXPECTED_LOCK = {
   source: {

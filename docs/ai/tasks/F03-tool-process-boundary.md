@@ -29,3 +29,7 @@ F02 已冻结并移交必要 Core/runtime/扩展段；旧快照与 stage 证据�
 - 任务sandbox及子进程不能创建敏感源硬链接、读取父环境或继承额外FD。已由另一个拥有宿主权限的进程预先复制/传入密钥，不能宣称由本sandbox撤回；不引入全盘inode扫描和持续监控。已知宿主敏感文件多链接可拒绝并提示；UI secret原子换inode避免旧链接获得新实例secret。威胁前提和剩余限制明确写报告。
 
 先交每片实际证据并验证原链路，再合入最终同版；没有真实执行器测试不能关闭P0。
+
+## 并行接线分工（节点 6627561 后）
+
+f01_client 独占 sandbox/file/ticket helpers、runtime 工具与 MCP/配置命令/扩展加载、pinned patch/lock；f01_server 从只读改为实施 Core 的可信 initial/turn scope、各 headless spawn、受管模块复制、子 lease cwd/worktree 约束及 cortex-subagent 传递、宿主密钥原子发布。先直接对齐最小字段再改动，不共写 Core/runtime。F05 IO、F06 unknown/replan/resume、F07输出不改行为。f01_tests 真实 runtime 夹具已准备，待同版构建后复验。主控继续独占共享文档与 Git。
