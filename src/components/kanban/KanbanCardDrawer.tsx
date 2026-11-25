@@ -623,6 +623,9 @@ export const KanbanCardDrawer: React.FC = () => {
           {
             approved,
             note,
+            goalVersion: runDetail?.goalVersion ?? null,
+            planVersion: runDetail?.plan?.version ?? null,
+            verification: runDetail?.verificationSnapshot ?? null,
             ...(manualCheckIds.length > 0
               ? { criterionIds: manualCheckIds }
               : {}),

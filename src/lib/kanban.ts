@@ -221,6 +221,8 @@ export interface KanbanGoalRun {
   status: string;
   profileId: string | null;
   workspacePath: string | null;
+  goalVersion: number | null;
+  verificationSnapshot: unknown;
   plan: KanbanGoalRunPlan | null;
   approvedPlanVersion: number | null;
   authorization: KanbanGoalAuthorization | null;
@@ -619,6 +621,8 @@ export function normalizeGoalRun(raw: any): KanbanGoalRun | null {
     status: String(raw.status || 'unknown'),
     profileId: asString(raw.profileId ?? raw.profile_id ?? raw.profile),
     workspacePath: asString(raw.workspacePath ?? raw.workspace_path),
+    goalVersion: asFiniteNumber(raw.goal?.version),
+    verificationSnapshot: raw.verification ?? null,
     plan: normalizeGoalPlan(raw.plan),
     approvedPlanVersion: asFiniteNumber(
       raw.approvedPlanVersion ?? raw.approved_plan_version
@@ -1267,12 +1271,15 @@ export async function cancelRun(
 
 export async function reviewRun(
   runId: string,
-  input: { approved: boolean; note: string; criterionIds?: string[] },
+  input: { approved: boolean; note: string; goalVersion: number | null; planVersion: number | null; verification: unknown; criterionIds?: string[] },
   profile?: string | null
 ): Promise<KanbanGoalRun> {
   const body: Record<string, unknown> = {
     approved: Boolean(input.approved),
     note: input.note,
+    goalVersion: input.goalVersion,
+    planVersion: input.planVersion,
+    verification: input.verification,
   };
   if (input.criterionIds && input.criterionIds.length > 0) {
     body.criterionIds = input.criterionIds;

@@ -43,6 +43,11 @@ export const CORE_TEST_SUITES = Object.freeze([
   'scripts/test-local-agent-protocols.mjs',
   // 4. Goal/Plan Run, Kanban & Guardrails
   'scripts/test-run-engine.mjs',
+  'scripts/test-dynamic-task-dependencies.mjs',
+  'scripts/test-conversational-goal.mjs',
+  'scripts/test-goal-chat-review.mjs',
+  'scripts/test-goal-chat-review-api.mjs',
+  'scripts/test-goal-live-stream.mjs',
   'scripts/test-run-authorization.mjs',
   'scripts/test-plan-guard.mjs',
   'scripts/test-kanban.mjs',

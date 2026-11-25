@@ -1506,6 +1506,9 @@ export const RunPanel: React.FC = () => {
       if (action === 'review-approve' || action === 'review-reject') {
         await request(scope, runId, 'POST', '/review', {
           approved: action === 'review-approve',
+          goalVersion: subject.goal?.version,
+          planVersion: subject.plan?.version,
+          verification: subject.verification,
           ...((options.reviewNote ?? reviewNote).trim() ? { note: (options.reviewNote ?? reviewNote).trim() } : {}),
         });
       } else if (action === 'promote') {

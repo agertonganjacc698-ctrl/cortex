@@ -302,6 +302,34 @@ test('verifyRun uses deterministic checks and requires manual review when needed
   assert.equal(empty.checks.length, 1);
 });
 
+test('weak delivery needs review and cannot override failed file criteria', async () => {
+  const workspace = tempDir('cortex-r01-verification-');
+  const weak = { id: 'weak', description: '交付说明', type: 'deliverable_ready' };
+  const file = { id: 'file', description: '报告内容', type: 'file_contains', path: 'report.txt', contains: 'RESULT=PASS' };
+  const tasks = [{ status: 'completed', output: '报告已生成并且正确。This is a sufficiently long self-report claiming the file exists and has passed verification.' }];
+  const check = async (criteria) => {
+    const run = withRunAuthorization({ goal: { successCriteria: criteria } }, workspace);
+    run.plan.tasks = tasks;
+    return verifyRun(run, { workspacePath: workspace });
+  };
+  const weakOnly = await check([weak]);
+  assert.equal(weakOnly.status, 'manual');
+  assert.equal(weakOnly.checks[0].status, 'manual');
+  for (const content of [null, 'RESULT=FAIL']) {
+    if (content !== null) fs.writeFileSync(path.join(workspace, 'report.txt'), content);
+    const result = await check([file, weak]);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.checks[0].status, 'failed');
+    const reviewed = applyManualReview({ verification: result }, { approved: true, note: 'review' });
+    assert.equal(reviewed.status, 'failed');
+    assert.equal(reviewed.verification.checks[0].status, 'failed');
+  }
+  fs.writeFileSync(path.join(workspace, 'report.txt'), 'RESULT=PASS');
+  const correct = await check([file]);
+  assert.equal(correct.status, 'passed');
+  assert.equal(correct.checks[0].status, 'passed');
+});
+
 test('applyManualReview only closes manual checks', async () => {
   const run = {
     verification: {

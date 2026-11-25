@@ -5545,11 +5545,11 @@ async function generateRunPlan(runId, generation) {
       '严格边界：只围绕用户明确提出的目标拆解步骤，严禁擅自扩大范围（例如严禁自行修改 .gitignore、提交 git commit、清理无关文件或重构用户未提及的模块）。\n' +
       '先通过只读调查工具（read/grep/glob/find/ls/session_search/workbench_git_status/workbench_git_diff 等）调查工作区真实结构与代码，再输出紧凑、可执行的步骤（简单明确的目标拆成 2~4 步即可，最多 12 步）；本调研阶段不执行写入命令，具体写入和命令执行将在紧随其后的执行步骤中完成。\n' +
       '只有确实缺少会实质影响结果的关键决定时才填写 openQuestions；目标已明确时 openQuestions 必须为空数组 []。\n' +
-      '验收条件规则：若目标要求产出或修改文件/代码，优先使用 file_exists / file_contains / command / json_field；若目标是说明、调研、分析、整理文档结构类且无需改动仓库文件，使用 {"description":"产出完整准确的说明内容","type":"deliverable_ready"}。\n' +
+      '验收条件规则：若目标要求产出或修改文件/代码，优先使用 file_exists / file_contains / command / json_field；无法可靠自动判断结果是否满足目标时使用 manual，执行完成后由用户最终确认；交付自述不能证明结果正确。\n' +
       '只输出一个合法 JSON 对象，不要 Markdown 代码块，不要任何前后解释文字。格式：' +
       '{"summary":"简明推进摘要","objective":"明确且可衡量的最终目标","scope":"本次目标明确范围","constraints":["限制与约束条件"],"stopConditions":["必须暂停或终止的条件"],' +
       '"findings":["调查得到的关键现状"],"assumptions":["关键假设"],"openQuestions":[],' +
-      '"acceptance":[{"description":"验收条件","type":"file_exists|file_not_exists|file_contains|command|json_field|deliverable_ready|manual",' +
+      '"acceptance":[{"description":"验收条件","type":"file_exists|file_not_exists|file_contains|command|json_field|manual",' +
       '"path":"相对工作区路径","contains":"期望包含的内容","command":"验证命令","expectedExitCode":0,"field":"a.b","equals":"期望值"}],' +
       '"tasks":[{"title":"简明步骤名","description":"具体做什么","priority":"high|medium|low","dependsOn":[0],"maxRetries":1,"expectedArtifact":"该步骤预期结果"}]}。' +
       'dependsOn 用任务数组下标表示。';
@@ -5750,21 +5750,13 @@ async function generateRunPlan(runId, generation) {
             : []
         );
   if (acceptance.length === 0) {
-    acceptance = isDirectGoalRun
-      ? [
-          {
-            id: 'deliverable-ready',
-            description: '步骤全部完成并产出完整交付说明',
-            type: 'deliverable_ready',
-          },
-        ]
-      : [
-          {
-            id: 'manual-review',
-            description: '人工确认目标结果满足预期',
-            type: 'manual',
-          },
-        ];
+    acceptance = [
+      {
+        id: 'manual-review',
+        description: '人工确认目标结果满足预期',
+        type: 'manual',
+      },
+    ];
   }
   const nextPlanVersion = latest.plan ? Number(latest.plan.version || 1) + 1 : 1;
   const planUnderstanding = normalizePlanUnderstanding(parsed?.understanding);
@@ -12463,13 +12455,29 @@ async function handleCoreRequest(req, res) {
         res.end(JSON.stringify({ error: '人工验收通过需要填写说明（note）' }));
         return;
       }
-      const result = applyManualReview(run, { ...body, by: 'user' });
+      // Bind the user's decision to the exact versions and verification they
+      // saw. A timestamp alone cannot distinguish partial reviews in one ms.
+      const matchesReviewSnapshot = (current) =>
+        current?.status === 'awaiting_review' &&
+        Number.isInteger(body.goalVersion) && body.goalVersion > 0 &&
+        Number.isInteger(body.planVersion) && body.planVersion > 0 &&
+        current.goal?.version === body.goalVersion &&
+        current.plan?.version === body.planVersion &&
+        body.verification && typeof body.verification === 'object' &&
+        !Array.isArray(body.verification) &&
+        JSON.stringify(current.verification) === JSON.stringify(body.verification);
+      const latest = getRunForProfile(id, profile);
+      if (!matchesReviewSnapshot(run) || !matchesReviewSnapshot(latest)) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: '目标或验收结果已变化，请刷新后重新确认。', run: latest ? refreshRunProgress(latest) : null }));
+        return;
+      }
+      const result = applyManualReview(latest, { ...body, by: 'user' });
       if (!result) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: '没有可处理的人工验收项' }));
         return;
       }
-      const latest = getRunForProfile(id, profile) || run;
       const progress = computeGoalProgress({ verification: result.verification });
       let patch;
       if (result.status === 'passed') {
@@ -12540,14 +12548,14 @@ async function handleCoreRequest(req, res) {
       }
       const applied = runStore.updateRunIf(
         id,
-        (current) => current.status === 'awaiting_review',
+        matchesReviewSnapshot,
         patch
       );
       if (!applied) {
         res.writeHead(409, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
-            error: '运行状态已变化，验收结果未提交',
+            error: '目标或验收结果已变化，请刷新后重新确认。',
             run: refreshRunProgress(getRunForProfile(id, profile)),
           })
         );
