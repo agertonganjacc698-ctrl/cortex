@@ -1,6 +1,6 @@
 # ENG-GITHUB：私有工程管理接入
 
-2026-11-26 · 状态 `blocked`（等待用户完成 GitHub workflow 设备授权） · 总控负责公共文件、源码基线与最终集成。
+2026-11-26 · 状态 `in_progress`（workflow 授权已确认，继续上传及远端验证） · 总控负责公共文件、源码基线与最终集成。
 
 ## 生效范围
 
@@ -33,6 +33,6 @@
 - [ ] 完整源码提交上传，远端 Actions 对确切提交通过。
 - [ ] 核实私有库保护规则支持，配置并验证门禁；不支持则明确人工约束。
 
-下一步：私有库和 origin 已就绪；首次推送被 GitHub 的 workflow scope 检查拒绝，用户完成标准设备授权后再上传源码基线；验证 Actions，再按账号实际能力启用 `ci-gate` 和 main 保护。没有成功读回 private 之前不上传源码。产品 V01–V05 未因上述测试自动签收。
+下一步：私有库和 origin 已就绪；首次推送被 GitHub 的 workflow scope 检查拒绝，用户已完成标准设备授权且已读回 workflow scope，继续上传源码基线；验证 Actions，再按账号实际能力启用 `ci-gate` 和 main 保护。没有成功读回 private 之前不上传源码。产品 V01–V05 未因上述测试自动签收。
 
 证据：[总报告](../reports/ENG-GITHUB-2026-11-26.md)、[runtime 准备](../reports/ENG-GITHUB-runtime-2026-11-25.md)、[最终本地复验](../reports/ENG-GITHUB-validation-2026-11-26.md)。遗留本任务隔离副本、下载与日志位于 `.cache/github-runtime-ci/`，未清理。
