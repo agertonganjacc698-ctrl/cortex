@@ -21,7 +21,7 @@
 | 输入审查 | 待上传清单、会话 DB 与原始附件排除、敏感模式分类 | 原始附件、62 个上游 DB fixture 文件与 3 个 JSONL 会话快照留本地；不上传 node_modules/dist/缓存；模板/合成测试命中已分类 |
 | runtime CI | 新增 scripts/ci 两个文件；隔离安装与构建 | 准备测试 3/3；runtime 构建、根依赖安装、前端构建通过，见运行时报告 |
 | 核心复验 | 同步三处测试修正，移出隔离副本的排除 fixture | `pnpm verify:core` 645/645，见验证报告；未改活动业务源码 |
-| GitHub 账号端 | GPT-6.1 Terra High 执行窗口；只创建并核实 private 空仓库 | CLI/API 创建报错，查询仍 404；执行窗口浏览器不可用，未创建/推送成功 |
+| GitHub 账号端 | GPT-6.1 Terra High 执行窗口；只创建并核实 private 空仓库 | 续办一次受控创建 HTTP 201，独立读回 private=true/admin，空仓库；源码上传与 Actions 待总控继续 |
 | 公共规范与交接 | 总控单独写 AGENTS/guide/START/PROJECT/STATE/HANDOFF | 已收口 GitHub-only；最终提交与远端状态见总报告 |
 
 ## DoD 与下一步
@@ -29,10 +29,10 @@
 - [x] 可恢复源码备份与上传排除规则。
 - [x] CI 配置、固定工具链、PR 模板、CODEOWNERS、协作入口。
 - [x] 隔离本地构建与核心回归证据。
-- [ ] 私有仓库创建成功并读回 `private=true`。
+- [x] 私有仓库创建成功并读回 `private=true`，证据见 [续办报告](../reports/ENG-GITHUB-remote-resume-2026-11-26.md)。
 - [ ] 完整源码提交上传，远端 Actions 对确切提交通过。
 - [ ] 核实私有库保护规则支持，配置并验证门禁；不支持则明确人工约束。
 
-下一步：完成私有库创建后再连接 origin、上传首次源码基线；验证 Actions，再按账号实际能力启用 `ci-gate` 和 main 保护。没有成功读回 private 之前不上传源码。产品 V01–V05 未因上述测试自动签收。
+下一步：已验证私有库，连接 origin、上传首次源码基线；验证 Actions，再按账号实际能力启用 `ci-gate` 和 main 保护。没有成功读回 private 之前不上传源码。产品 V01–V05 未因上述测试自动签收。
 
 证据：[总报告](../reports/ENG-GITHUB-2026-11-26.md)、[runtime 准备](../reports/ENG-GITHUB-runtime-2026-11-25.md)、[最终本地复验](../reports/ENG-GITHUB-validation-2026-11-26.md)。遗留本任务隔离副本、下载与日志位于 `.cache/github-runtime-ci/`，未清理。

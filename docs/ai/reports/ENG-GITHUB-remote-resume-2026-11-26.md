@@ -1,0 +1,19 @@
+# ENG-GITHUB 远端创建续办报告
+
+- 日期：2026-11-26（Asia/Shanghai）；执行窗口：GitHub 账号端；来源：[ENG 任务卡](../tasks/ENG-platforms.md)及总控续办派工。
+- 工作目录 `/Users/zy/Desktop/cortex`；开始时分支 `codex/github-engineering`，HEAD `e2afce4`，上一个源码基线提交 `a8c8db7`；开始时工作区干净，无 remote。报告编写前观察到总控并行修改 `docs/ai/START.md` 和 `docs/ai/STATE.md`，本窗口未修改这些文件。
+- 本窗口文件变更：仅新增本报告；未修改源码、公共状态或 Git 配置，未提交或推送。
+
+## 操作与证据
+
+1. `gh auth status` 退出码 0：活动账号为 `agertonganjacc698-ctrl`，显示 `repo` scope；未读取或记录凭据。
+2. `gh api user --jq '{login,id,site_admin}'` 退出码 0，返回指定账号；创建前 `gh api repos/agertonganjacc698-ctrl/cortex` 退出码 1、HTTP 404。用户接口成功而目标查询 404，不足以判断此前 504 的根因。
+3. 一次受控 `gh api --include --method POST /user/repos`，设置 `name=cortex`、指定 description、`private=true`、`auto_init=false`；退出码 0，HTTP 201 Created，响应类型 `application/json`，响应显示 `private: true`。没有重试创建。
+4. 独立读回 `gh api repos/agertonganjacc698-ctrl/cortex` 退出码 0：ID `1472057959`，`private: true`、`visibility: private`、`size: 0`，description 与请求一致，当前账号 `admin: true`。URL：<https://github.com/agertonganjacc698-ctrl/cortex>。
+5. `gh api repos/agertonganjacc698-ctrl/cortex/branches --jq 'length'` 退出码 0，结果 `0`；与未初始化空仓库一致。
+
+## 状态与交接
+
+私有空仓库创建及读回验证完成；源码尚未上传，远端 Actions、分支保护和产品验收均未执行，也未由用户签收。总控可在再次核对私有状态后连接 origin、按既定范围推送并验证 CI。此前失败的具体根因未确定；本次成功不能证明此前服务或网络故障的原因。
+
+本窗口没有启动持续进程、监听端口或产生临时文件；远端新建仓库是实际副作用。无需回退；如需移除远端仓库须另行明确授权，不影响本地既有内容。未清理缓存、聊天或构建产物。

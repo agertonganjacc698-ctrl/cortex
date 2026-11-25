@@ -8,7 +8,7 @@
 2. 读 [PROJECT.md](PROJECT.md)：稳定需求、已经确认的边界及被替代的旧决定。
 3. 读 [STATE.md](STATE.md)：当前阶段、任务队列、负责人、基线、最新交接。未领取任务不能自行标为运行中。
 4. 读 [HANDOFF.md](HANDOFF.md) 和自己任务卡，只展开任务直接引用的报告、源码及验收项。当前先完成 ENG-GITHUB，产品队列为 V01–V05，不再从历史 T001 重新开始。
-5. 核对路径、分支、HEAD、任务涉及文件的内容指纹和既有改动。当前 HEAD 不能单独标识产品版本；从 HEAD 新建 worktree 会漏掉未提交源码及忽略的 runtime。
+5. 核对路径、分支、HEAD、任务涉及文件的内容指纹和既有改动。接管前的旧 `main` 未包含完整源码；完整源码基线已保存到 `codex/github-engineering` 的 `a8c8db7`，后续文档提交沿该分支记录。新检出须选当前工程提交，不能误用旧 `main`；依赖、生成物和本机资料仍需按说明准备。
 6. 回执本轮任务、基线、可写范围和预期产物，再执行。能查到的事实自己核实；只有影响范围且尚未决定的选择才问用户。
 
 工程接入与日常 PR 另读 [Agent 工程管理落地规范](../AGENT_ENGINEERING_GUIDE.md)：v2 仅覆盖私有 GitHub／Actions／AGENTS。用户撤回其他云平台接入；此前新增 SDK 和接线已撤出活动源码，旧报告仅供追溯。当前实施见 [ENG 任务卡](tasks/ENG-platforms.md) 和 [执行报告](reports/ENG-GITHUB-2026-11-26.md)，V01–V05 的产品签收状态不因 CI 通过而自动改变。

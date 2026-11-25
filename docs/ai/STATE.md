@@ -6,7 +6,7 @@
 
 - 当前优先任务是 **GitHub 私有工程接入**。用户撤回其他云平台接入；Langfuse/Sentry/Upstash 草稿与新增依赖已撤出活动源码，Supabase 未接入。规范见 [工程管理 v2](../AGENT_ENGINEERING_GUIDE.md)。
 - 本地已准备 Actions、固定工具链、runtime 恢复脚本、PR 模板、CODEOWNERS 和 AGENTS。隔离核心回归 **645/645**，runtime 准备测试 **3/3**；根依赖安装、runtime 与前端构建通过。证据见 [最终本地复验](reports/ENG-GITHUB-validation-2026-11-26.md)。
-- **远端尚未接通**：目标 `agertonganjacc698-ctrl/cortex` 的创建接口曾报错，读回仍 404；尚无可确认的 private 仓库、推送或 Actions 运行。不得把本地测试写成远端生效。账号端执行窗口使用 GPT-6.1 Terra High，但该窗口浏览器不可用。
+- **私有远端已创建**：[agertonganjacc698-ctrl/cortex](https://github.com/agertonganjacc698-ctrl/cortex)，ID `1472057959`；续办创建 HTTP 201，独立读回 `private=true`，当前账号 admin，创建后分支数 0。正在连接并上传源码，Actions 与分支保护尚未验证。证据见 [远端创建续办报告](reports/ENG-GITHUB-remote-resume-2026-11-26.md)。
 - 用户再次确认电脑操作与新执行窗口使用 **GPT-6.1 Terra（High）**；不采用 6 Luna，不给 Actions 加付费模型调用。
 - 产品方向及角色边界已对齐；V01–V05 未签收，未运行本轮真实模型或原生候选验收，不能由 CI 通过推断产品可发布。
 - 缓存／聊天／构建清理只有扫描建议，未获批准，未执行删除。
@@ -18,7 +18,7 @@
 
 | 任务 | 状态 | 负责人/窗口 | 依赖 | 本轮实际进展 / 下一步 |
 | --- | --- | --- | --- | --- |
-| [ENG-GITHUB 私有工程管理](tasks/ENG-platforms.md) | `blocked` | 总控；账号端 6.1 Terra High 执行窗口已结束 | GitHub 创建服务/可用浏览器 | 本地配置和验证完成；私有库仍 404，先解决创建，再推送、实跑 Actions、核实保护规则。 |
+| [ENG-GITHUB 私有工程管理](tasks/ENG-platforms.md) | `in_progress` | 总控；已恢复账号端 6.1 Terra High 执行窗口 | GitHub 创建服务/可用浏览器 | Private 创建已完成；上传当前工程分支、实跑 Actions、核实保护规则。 |
 | 规划与文档治理 | `review_ready` | 总控 | 用户已授权 | 产品决定保持；工程规范、范围变化、验证与交接已更新。 |
 | [V01 当前内容基线与构建输入](tasks/V01-baseline.md) | `ready` | 未派发；执行模型 GPT-6.1 Terra High | ENG 的内容接管成果 | 复用源码备份、CI runtime 准备与首次提交；完整原生输入、资源与候选仍待核验。 |
 | [V02 三模式与成果验收](tasks/V02-modes.md) | `planned` | 未派发 | V01 内容基线；原生验收需同版候选 | 普通/Plan/Goal、真实增量、停止恢复、成果类型。 |

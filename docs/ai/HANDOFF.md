@@ -22,11 +22,11 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 
 [隔离复验报告](reports/ENG-GITHUB-validation-2026-11-26.md)：核心 **645/645**，runtime 准备 **3/3**；此前同一隔离目录依赖安装、runtime 构建与前端构建通过。修正的是缺省名称期望、fixture 导入映射和已移除的动画断言，未为通过 CI 删除业务约束。
 
-未完成：私有库创建、源码上传、远端 Actions 实跑、main 保护规则读回；没有真实模型或原生候选验收。`agertonganjacc698-ctrl/cortex` 查询仍 404；CLI/API 创建曾返回 504/空响应，原 IAB 表单名称校验失败。6.1 Terra 执行窗口无法访问 IAB/Chrome，也未创建成功。不得配置到无关仓库或改成 public。
+私有仓库已创建并由总控独立读回：[agertonganjacc698-ctrl/cortex](https://github.com/agertonganjacc698-ctrl/cortex)，ID `1472057959`，private=true，当前账号 admin，创建后分支列表为空。此前 504/404 的根因未确定，续办通过 CLI 成功。未完成源码上传、远端 Actions 实跑和 main 保护规则验证；没有真实模型或原生候选验收。不得配置到无关仓库或改成 public。
 
 ## 下一步可直接执行
 
-1. 解决 GitHub 空私有库创建；只读确认目标 owner/name 与 `private=true`。当前没有确认可用的远端，不先上传源码。
+1. 已完成 GitHub 空私有库创建及 private 读回，证据见 [续办报告](reports/ENG-GITHUB-remote-resume-2026-11-26.md)。继续前核对当前远端，保持私有。
 2. 首次源码提交为 `a8c8db7`，后续工程文档沿当前 `codex/github-engineering` 继续记录。连接确认的 private origin 后，将当前工程分支上传为初始远端 `main`；本地 `main` 仍停留在旧 `21ce966b`，不要误推旧分支。不要强推覆盖已有内容。若创建时已有 README 等提交，先读差异再整合。
 3. 等待对应提交的 Actions 完成，修复真实失败，保留 run URL / SHA。若 OAuth 明确拒绝 workflow 写入，再按实际错误补授权，不提前扩权或抄出 token。
 4. 核实私有账号的保护规则支持；配置 `ci-gate`、禁止强推/删除，并验证。单人不要求作者无法提供的非作者批准。不支持服务器规则时如实标注人工门禁，不购买套餐、不公开仓库。
