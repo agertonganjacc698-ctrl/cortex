@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useId, useState } from 'react';
+import { formatElapsedDuration, shortThinkingPreview } from './ToolCallGroup';
+import { WorkingDots } from './TurnStepsCard';
 
 interface ThinkingBlockProps {
   content: string;
@@ -7,37 +8,56 @@ interface ThinkingBlockProps {
   durationMs?: number;
 }
 
+/**
+ * Standalone collapsible reasoning disclosure.
+ */
 export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({
   content,
   isFinished,
   durationMs,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const panelId = useId();
 
   if (!content) return null;
+  const preview = !isExpanded ? shortThinkingPreview(content, 60) : '';
+  const durationLabel = isFinished ? formatElapsedDuration(durationMs) : '';
 
   return (
-    <div className="mb-3 rounded-2xl liquid-glass-subtle border border-white/60 overflow-hidden shadow-sm transition-all text-xs">
+    <div className="my-0.5 min-w-0">
       <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full px-3.5 py-2 flex items-center justify-between text-slate-500 hover:text-slate-800 hover:bg-white/40 transition-colors cursor-pointer ios-spring-press-subtle"
+        type="button"
+        onClick={() => setIsExpanded((value) => !value)}
+        aria-expanded={isExpanded}
+        aria-controls={isExpanded ? panelId : undefined}
+        aria-label={isExpanded ? '收起思考过程' : '展开思考过程'}
+        className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-slate-500 transition-colors hover:bg-slate-100/70 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 cursor-pointer"
       >
-        <div className="flex items-center gap-2 font-medium">
-          <span
-            className={`material-symbols-outlined text-[16px] text-blue-500 ${
-              !isFinished ? 'animate-spin' : ''
-            }`}
-          >
-            {isFinished ? 'psychology' : 'progress_activity'}
+        {!isFinished ? (
+          <WorkingDots size="sm" />
+        ) : (
+          <span className="material-symbols-outlined text-[15px] shrink-0 text-slate-400">
+            psychology
           </span>
-          <span>
-            {isFinished
-              ? `思考过程 ${durationMs ? `(${durationMs}ms)` : '已完成'}`
-              : '正在深度思考推理...'}
+        )}
+        <span className="shrink-0">
+          {isFinished ? '思考过程' : '正在思考'}
+        </span>
+        {preview ? (
+          <span className="min-w-0 flex-1 truncate text-[11px] text-slate-400">
+            {preview}
           </span>
-        </div>
+        ) : (
+          <span className="min-w-0 flex-1" />
+        )}
+        {durationLabel ? (
+          <span className="shrink-0 text-[10px] font-mono text-slate-400">
+            {durationLabel}
+          </span>
+        ) : null}
         <span
-          className={`material-symbols-outlined text-[16px] transition-transform duration-300 ${
+          aria-hidden="true"
+          className={`material-symbols-outlined text-[14px] text-slate-400 transition-transform ${
             isExpanded ? 'rotate-180' : ''
           }`}
         >
@@ -45,19 +65,17 @@ export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({
         </span>
       </button>
 
-      <AnimatePresence initial={false}>
-        {isExpanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: 'spring', damping: 26, stiffness: 320, mass: 0.8 }}
-            className="px-4 py-2.5 border-t border-white/40 bg-white/20 font-mono text-[11px] text-slate-600 leading-relaxed whitespace-pre-wrap select-text"
-          >
-            {content}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {isExpanded && (
+        <div
+          id={panelId}
+          tabIndex={0}
+          className="ml-6 mt-1 mb-1 max-h-64 max-w-full overflow-auto rounded-lg border border-slate-200/70 bg-slate-50/80 px-3 py-2 text-[12px] leading-relaxed text-slate-600 whitespace-pre-wrap break-words select-text focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/30"
+        >
+          {content}
+        </div>
+      )}
     </div>
   );
 };
+
+export default ThinkingBlock;

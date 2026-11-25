@@ -1,0 +1,28 @@
+# Cortex 代表性业务用例与验收标准（ACCEPTANCE）
+
+- **版本**：v1.0（T002 建立）
+- **目的**：给 T003–T008 每一期融合改造提供客观、可判定的业务级验收标尺，避免“单测全绿但真实产品体验退化”。
+- **覆盖映射**：直接对应 [PROJECT.md](PROJECT.md) 的 `R01–R10` 与 [FUSION-BLUEPRINT.md](FUSION-BLUEPRINT.md) 的前端 UI 展示原则。
+
+---
+
+## 一、核心业务场景验收矩阵
+
+| 用例 ID | 关联目标 | 业务场景描述 | 可判定通过标准（Acceptance Criteria） | 目标里程碑 | 当前自动化覆盖 |
+| --- | --- | --- | --- | --- | --- |
+| **B01** | R01, R09 | **主 Agent 独立执行与稳定输出**：用户在 Work 或项目文件夹发起复杂多步任务（含读写/命令/富文本图表/思维导图） | 1. 端到端独立完成并输出可核对交付证据（`turn-file-evidence`）；<br>2. 流式渲染零闪烁/零撕裂；<br>3. 连续空回复或工具死循环能自动止损而不空烧 Token | T002 / T004 | 部分覆盖：`test-output-interaction`, `test-rich-blocks`, `test-turn-file-evidence`, `test-tool-guardrails` |
+| **B02** | R04, R09 | **长对话五层压缩与缓存稳态**：单会话超过 60% 上下文阈值，包含多轮大体积工具输出与中途记忆写入 | 1. 请求前自动裁剪旧工具大输出且不破坏工具调用/结果配对；<br>2. 压缩后被裁原文仍可通过 `session_search` 找回；<br>3. 断路器在引擎重启后保持有效，过期旧摘要不可覆盖新状态；<br>4. 中途写 `MEMORY.md` 不击穿当次会话的静态前缀缓存 | T003 | 待补压缩回放与前缀字节回归（当前有 `test-cortex-compressor` 模块单测） |
+| **B03** | R03, R04 | **Profile 真隔离（前后端一致）**：在「默认」与「调研」「选品」Profile 间来回切换 | 1. 后端 `memoryDir`/`skillsDir`/`stateDir`/`sessionDir`/`runs`/`kanban.db` 严格隔离，跨 Profile 查询与晚到回写均被拒绝；<br>2. 前端左侧「项目」文件夹列表按当前 Profile 独立展示；<br>3. 设置页 `/api/mcp` 与运行时实际加载的 Profile MCP 一致 | T005 | 后端已覆盖：`test-profiles`, `test-profile-lifecycle`, `test-run-profile-scoping`；前端工作区与 MCP 待 T005 补齐 |
+| **B04** | R05, R06 | **专业边界与跨专业连续交接（「调研 → 选品」）**：用户在「调研 Profile」完成市场分析后，要求「做专业选品并输出选品表」 | 1. 调研 Profile 按结构化边界识别“专业选品”超出本职范围（不只靠口头提示）；<br>2. 经受控交接信箱将摘要与验证过的产物引用移交「选品 Profile」；<br>3. 选品 Profile 在自身隔离工作区带工具完成任务并过验收门禁；<br>4. 结构化 `Assignment Report` 回传原调研对话，用户无需重复背景说明 | T005 / T006 | 部分覆盖（无工具阶段协作）：`test-staged-workflow`, `test-workflow-access`；带工具交接与边界拦截待 T005–T006 |
+| **B05** | R02, R09 | **持久任务验收、返工与防口头完工**：通过 `/目标` 或 Kanban 目标卡创建带明确验收条件的任务，故意制造一次失败后返工 | 1. 未通过确定性校验或人工复核前，卡片与 Run **绝不可**标为 `done`/`completed`；<br>2. 独立 Reviewer 使用受控只读工具实地查验文件/diff 并产出证据；<br>3. 计划版本更新后旧版本批准请求返回 409；<br>4. 具备统一 `traceId` 可从验收结果反查原始请求与历次尝试 | T006 | 已有底座覆盖：`test-run-engine`, `test-run-authorization`, `test-kanban-goal`, `test-plan-guard`；追踪与只读工具 Reviewer 待 T006 |
+| **B06** | R07, R08 | **外部 ACP / CLI Bot 私聊、群聊与持续值守**：接入本地 Claude Code / Codex / ACP 作为独立 Bot 参与私聊与群协作 | 1. 私聊默认只读、无凭据泄漏，勾选项目任务时受目录白名单与 OS 沙箱约束；<br>2. 群聊按 `@mention` 与轮次上限有序发言，Leader 提议任务经用户确认后执行；<br>3. 定时/事件触发先经确定性代码过滤噪声，仅真正需人决策项进入 Supervision 待处理列表 | T006 / T008 | 协议与群聊已覆盖：`test-bots`, `test-external-agent-connections`, `test-local-agent-protocols`, `test-room-staged-workflows`；准入值守待 T008 |
+| **B07** | R09 | **记忆整固、文件安全回退与受控技能学习**：长期使用后触发记忆清理、对话回退与 `/learn` 技能沉淀 | 1. 回退对话前可预览本轮改动文件并选择安全还原，且不覆盖用户后续手动编辑；<br>2. `autoDream` 定期去重合并记忆并保留上一版可恢复快照；<br>3. `/learn` 生成的技能草案必须通过格式/安全校验与用户确认才发布，且支持一键停用/回退旧版 | T004 / T007 | 基础覆盖：`test-memory-store`, `test-background-review`, `test-rewind`；检查点 UI、`autoDream` 与技能版本回退待 T004/T007 |
+
+---
+
+## 二、前端 UI 验收红线（面向最终用户）
+
+每次涉及前端改动的切片，除功能通过外必须同时满足：
+1. **L0 零泄露**：底层断路器、前置裁剪、缓存分段、`traceId` 原始串、防漂移测试不得平铺在主界面制造认知负担。
+2. **克制与原生感**：新增 UI 仅在用户需要决策、确认、查看进度或回退时出现（遵循 [FUSION-BLUEPRINT.md](FUSION-BLUEPRINT.md) 的 L0/L1/L2 分级）。
+3. **无卡顿与无回归**：必须保持 `test-output-interaction.mjs` 防顿挫/防撕裂断言全绿，且 `tsc --noEmit && vite build` 0 错误。

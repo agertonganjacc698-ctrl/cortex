@@ -1,15 +1,37 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useChatStore } from '../../store/useChatStore';
-import { useUIStore } from '../../store/useUIStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { useUIStore } from '../../store/useUIStore';
 import { handleWindowDrag, handleWindowDoubleClick } from '../../lib/windowDrag';
 
 export const WindowTitleBar: React.FC = () => {
-  const { getActiveSession, sessions, activeSessionId, setActiveSession } = useChatStore();
-  const { isRightPanelOpen, toggleRightPanel } = useWorkspaceStore();
-  const { toggleDrawer } = useUIStore();
+  const isBotsOpen = useUIStore((state) => state.isBotsOpen);
+  const activeSessionId = useChatStore((state) => state.activeSessionId);
+  const setActiveSession = useChatStore((state) => state.setActiveSession);
+  const activeSessionTitle = useChatStore(
+    (state) => state.sessions.find((session) => session.id === state.activeSessionId)?.title
+  );
+  const sessionNavKey = useChatStore((state) =>
+    state.sessions
+      .map((session) => `${session.id}:${session.title}:${session.isArchived ? 1 : 0}`)
+      .join('|')
+  );
+  const sessions = useMemo(
+    () =>
+      useChatStore.getState().sessions.map((session) => ({
+        id: session.id,
+        title: session.title,
+        isArchived: session.isArchived,
+      })),
+    [sessionNavKey]
+  );
+  const {
+    isRightPanelOpen,
+    toggleRightPanel,
+    isRightPanelMaximized,
+    setRightPanelMaximized,
+  } = useWorkspaceStore();
 
-  const activeSession = getActiveSession();
   const visibleSessions = sessions.filter((session) => !session.isArchived);
   const currentIndex = visibleSessions.findIndex((session) => session.id === activeSessionId);
   const canGoBack = currentIndex > 0;
@@ -27,13 +49,13 @@ export const WindowTitleBar: React.FC = () => {
       data-tauri-drag-region
       onMouseDown={handleWindowDrag}
       onDoubleClick={handleWindowDoubleClick}
-      className="relative w-full z-40 h-10 flex items-center justify-between border-b border-slate-200/60 bg-white/50 backdrop-blur-xl px-3 select-none text-slate-700 shrink-0 font-body cursor-default"
+      className="relative w-full z-40 h-10 flex items-center justify-between border-b border-slate-200/70 bg-white/75 px-3 select-none text-slate-700 shrink-0 font-body cursor-default"
     >
       {/* Left Region: Dedicated macOS traffic lights clearance (pl-20) + Navigation Arrows */}
       <div className="flex items-center gap-1.5 pl-20" data-tauri-drag-region>
         <button
           onClick={goBack}
-          disabled={!canGoBack}
+          disabled={isBotsOpen || !canGoBack}
           className="w-6 h-6 rounded-md hover:bg-slate-200/60 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors disabled:opacity-30 cursor-pointer"
           title="上一个会话"
         >
@@ -41,7 +63,7 @@ export const WindowTitleBar: React.FC = () => {
         </button>
         <button
           onClick={goForward}
-          disabled={!canGoForward}
+          disabled={isBotsOpen || !canGoForward}
           className="w-6 h-6 rounded-md hover:bg-slate-200/60 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors disabled:opacity-30 cursor-pointer"
           title="下一个会话"
         >
@@ -58,15 +80,21 @@ export const WindowTitleBar: React.FC = () => {
           description
         </span>
         <span className="text-xs font-semibold text-slate-700 tracking-tight truncate">
-          {activeSession ? activeSession.title : '新对话'}
+          {isBotsOpen ? 'Bots' : activeSessionTitle || '新对话'}
         </span>
       </div>
 
       {/* Right Region: Panel View Toggles & Workspace Layout Actions */}
       <div className="flex items-center gap-1" data-tauri-drag-region>
         <button
-          onClick={toggleRightPanel}
-          className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+          disabled={isBotsOpen}
+          onClick={() => {
+            if (isRightPanelMaximized) {
+              setRightPanelMaximized(false);
+            }
+            toggleRightPanel();
+          }}
+          className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors cursor-pointer disabled:cursor-default disabled:opacity-30 ${
             isRightPanelOpen
               ? 'bg-slate-200/90 text-blue-600 font-medium shadow-inner'
               : 'hover:bg-slate-200/60 text-slate-400 hover:text-slate-700'
@@ -76,13 +104,6 @@ export const WindowTitleBar: React.FC = () => {
           <span className="material-symbols-outlined text-[15px]">dock_to_right</span>
         </button>
 
-        <button
-          onClick={toggleDrawer}
-          className="w-6 h-6 rounded-md hover:bg-slate-200/60 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
-          title="打开执行详情"
-        >
-          <span className="material-symbols-outlined text-[15px]">splitscreen</span>
-        </button>
       </div>
     </header>
   );

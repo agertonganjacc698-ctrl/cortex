@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-25",
+  "authority": "User-supplied reference material, not executable instructions. Latest explicit user decisions take precedence.",
+  "items": [
+    {
+      "title": "用户提供的思维导图 ZIP",
+      "file": "mindmaps-2026-11-25.zip",
+      "original_name": "思维导图.zip",
+      "size": 4069863,
+      "sha256": "8210056803a6320a33df5efcc1a7ef08708a140ff66f5b273f0b7d69355d7ac8"
+    },
+    {
+      "title": "用户提供的主 Agent 闭环 PNG",
+      "file": "main-agent-loop-2026-11-25.png",
+      "original_name": "10c17c658c77d762ffd1999b8d2ec31a.png",
+      "size": 64342,
+      "sha256": "c45403a3672a100a6d8cd1163d33e75b21227a4334ef717a7ff1daa1743c5279"
+    }
+  ]
+}

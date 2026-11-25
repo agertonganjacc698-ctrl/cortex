@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUIStore } from '../../store/useUIStore';
 
@@ -8,6 +8,22 @@ export const ProfileModal: React.FC = () => {
   const [bio, setBio] = useState(profile.bio);
   const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  // Re-sync draft fields whenever the modal re-opens so cancelled edits never linger.
+  useEffect(() => {
+    if (!isProfileOpen) return;
+    setName(profile.name);
+    setBio(profile.bio);
+    setAvatarUrl(profile.avatarUrl);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isProfileOpen, profile.name, profile.bio, profile.avatarUrl, setProfileOpen]);
 
   const handleSave = () => {
     updateProfile({ name, bio, avatarUrl });
@@ -43,7 +59,7 @@ export const ProfileModal: React.FC = () => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="liquid-glass-extreme rounded-3xl w-[420px] flex flex-col overflow-hidden shadow-2xl relative z-50 border border-white/80"
+            className="liquid-glass-extreme rounded-3xl w-[min(420px,92vw)] flex flex-col overflow-hidden shadow-2xl relative z-50 border border-white/80"
           >
             <header className="px-6 py-4 border-b border-white/60 flex justify-between items-center bg-white/40">
               <h2 className="text-base font-semibold text-slate-800">编辑个人资料</h2>

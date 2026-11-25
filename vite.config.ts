@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
  * Auto-start Cortex Core in `pnpm dev`, so the browser preview is
  * plug-and-play. If the bridge (or Tauri) already owns port 8765, reuse it.
  */
-function piBridgePlugin() {
+function coreBridgePlugin() {
   let child: ChildProcess | null = null
   let startedByUs = false
 
@@ -37,7 +37,7 @@ function piBridgePlugin() {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), piBridgePlugin()],
+  plugins: [react(), coreBridgePlugin()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
 import { cortexEngine } from '../../lib/cortexEngine';
 
 interface StarterItem {
@@ -43,8 +44,16 @@ const STARTERS: StarterItem[] = [
 ];
 
 export const StartPage: React.FC = () => {
-  const { setDraftPrompt } = useChatStore();
-  const { projectName } = useWorkspaceStore();
+  const setDraftPrompt = useChatStore((s) => s.setDraftPrompt);
+  const activeProjectId = useChatStore(
+    (s) => s.sessions.find((session) => session.id === s.activeSessionId)?.projectId
+  );
+  const projects = useWorkspaceStore((s) => s.projects);
+  const isCoreConnected = useSettingsStore((s) => s.coreBridge.isConnected);
+  const activeProjectName =
+    (activeProjectId
+      ? projects.find((project) => project.id === activeProjectId)?.name
+      : '') || '';
 
   const handleSelectStarter = (starter: StarterItem) => {
     if (setDraftPrompt) {
@@ -54,7 +63,20 @@ export const StartPage: React.FC = () => {
 
   const handleQuickRun = (e: React.MouseEvent, starter: StarterItem) => {
     e.stopPropagation();
-    cortexEngine.sendPrompt(starter.prompt, [], 0);
+    const settings = useSettingsStore.getState();
+    const reasoningLevel = settings.reasoningLevel ?? 1;
+    const activeModel =
+      settings.models.find((m) => m.isDefault && m.enabled && m.isConfigured) ||
+      settings.models.find((m) => m.enabled && m.isConfigured);
+    const levels =
+      activeModel?.thinkingLevels && activeModel.thinkingLevels.length > 0
+        ? activeModel.thinkingLevels
+        : activeModel?.reasoning
+          ? ['low', 'medium', 'high', 'max']
+          : ['off'];
+    const clampedLevel = Math.min(Math.max(0, reasoningLevel), levels.length - 1);
+    const thinkingLevel = levels[clampedLevel] || 'low';
+    void cortexEngine.sendPrompt(starter.prompt, [], clampedLevel, { thinkingLevel });
   };
 
   return (
@@ -64,13 +86,20 @@ export const StartPage: React.FC = () => {
         <div className="absolute w-24 h-24 rounded-full bg-gradient-to-tr from-blue-500/20 via-indigo-500/15 to-purple-500/20 blur-2xl pointer-events-none" />
 
         <div className="relative w-14 h-14 rounded-2xl liquid-glass border border-white/80 shadow-[0_6px_20px_rgba(37,99,235,0.15)] flex items-center justify-center">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 flex items-center justify-center shadow-inner text-white">
-            <span className="material-symbols-outlined text-[24px]">
-              neurology
-            </span>
-          </div>
-          <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center shadow-2xs">
-            <div className="w-2 h-2 rounded-full bg-emerald-500" />
+          <img
+            src="/cortex-logo.png"
+            alt="Cortex"
+            className="w-11 h-11 rounded-xl object-contain drop-shadow-sm"
+          />
+          <div
+            className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center shadow-2xs"
+            title={isCoreConnected ? '核心服务已连接' : '正在连接核心服务'}
+          >
+            <div
+              className={`w-2 h-2 rounded-full ${
+                isCoreConnected ? 'bg-emerald-500' : 'bg-amber-400 animate-pulse'
+              }`}
+            />
           </div>
         </div>
       </div>
@@ -85,8 +114,16 @@ export const StartPage: React.FC = () => {
         {STARTERS.map((item) => (
           <div
             key={item.id}
+            role="button"
+            tabIndex={0}
             onClick={() => handleSelectStarter(item)}
-            className="group relative p-3 rounded-2xl bg-white/75 hover:bg-white border border-slate-200/70 hover:border-blue-400/50 shadow-2xs hover:shadow-sm transition-all duration-200 cursor-pointer ios-spring-card flex items-center justify-between gap-3"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleSelectStarter(item);
+              }
+            }}
+            className="group relative p-3 rounded-2xl bg-white/75 hover:bg-white border border-slate-200/70 hover:border-blue-400/50 shadow-2xs hover:shadow-sm transition-all duration-200 cursor-pointer ios-spring-card flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/35"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
@@ -102,7 +139,8 @@ export const StartPage: React.FC = () => {
             <button
               type="button"
               onClick={(e) => handleQuickRun(e, item)}
-              className="w-6 h-6 rounded-lg hover:bg-blue-50 text-slate-400 hover:text-blue-600 flex items-center justify-center transition-all cursor-pointer opacity-0 group-hover:opacity-100 shrink-0"
+              aria-label={`立即执行：${item.title}`}
+              className="w-7 h-7 rounded-lg hover:bg-blue-50 text-slate-400 hover:text-blue-600 flex items-center justify-center transition-all cursor-pointer opacity-45 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/35 shrink-0"
               title="立即执行"
             >
               <span className="material-symbols-outlined text-[15px]">
@@ -113,14 +151,20 @@ export const StartPage: React.FC = () => {
         ))}
       </div>
 
-      {/* 4. Active Workspace Pill */}
-      <div className="mt-6 flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100/70 border border-slate-200/50 text-[11px] text-slate-500">
-        <span className="material-symbols-outlined text-[13px] text-blue-500">
-          folder_open
-        </span>
-        <span className="font-medium text-slate-700">{projectName}</span>
-        <span className="w-1 h-1 rounded-full bg-emerald-500" />
-      </div>
+      {/* 4. Active Project Pill (only rendered when this chat belongs to a project) */}
+      {activeProjectName && (
+        <div className="mt-6 flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100/70 border border-slate-200/50 text-[11px] text-slate-500">
+          <span className="material-symbols-outlined text-[13px] text-blue-500">
+            folder_open
+          </span>
+          <span className="font-medium text-slate-700">{activeProjectName}</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              isCoreConnected ? 'bg-emerald-500' : 'bg-amber-400'
+            }`}
+          />
+        </div>
+      )}
     </div>
   );
 };

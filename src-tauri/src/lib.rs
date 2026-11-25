@@ -1,7 +1,9 @@
+mod workbench_terminal;
+
 use serde::Serialize;
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use tauri::Manager;
 
 #[derive(Serialize)]
@@ -20,14 +22,7 @@ fn get_system_info() -> SystemInfo {
     }
 }
 
-#[tauri::command]
-fn check_cortex_core_status() -> bool {
-    TcpStream::connect_timeout(
-        &"127.0.0.1:8765".parse().unwrap(),
-        Duration::from_millis(500),
-    )
-    .is_ok()
-}
+static CORE_STARTUP: Mutex<()> = Mutex::new(());
 
 fn resolve_workspace(home: &str) -> PathBuf {
     // A user can point Cortex at another folder via ~/.cortex/workspace.
@@ -37,18 +32,49 @@ fn resolve_workspace(home: &str) -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    let project = PathBuf::from(format!("{home}/Desktop/cortex"));
-    if project.exists() {
-        return project;
+    // Match the documented default, then fall back to home.
+    let desktop = PathBuf::from(format!("{home}/Desktop/cortex"));
+    if desktop.is_dir() {
+        return desktop;
     }
     PathBuf::from(home)
 }
 
 #[tauri::command]
-fn start_cortex_core(app: tauri::AppHandle) -> Result<bool, String> {
-    if check_cortex_core_status() {
-        return Ok(true);
+fn get_workbench_agent_secret() -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "无法定位用户主目录".to_string())?;
+    let token_path = PathBuf::from(&home).join(".cortex").join("runtime").join("workbench-ui.token");
+    let meta = std::fs::symlink_metadata(&token_path)
+        .map_err(|_| "工作台身份凭据尚未就绪，请先连接 Cortex Core".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("工作台身份凭据文件无效".to_string());
     }
+    let secret = std::fs::read_to_string(&token_path)
+        .map_err(|_| "无法读取工作台身份凭据".to_string())?;
+    let trimmed = secret.trim();
+    if trimmed.len() < 32 {
+        return Err("工作台身份凭据格式无效".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+async fn start_cortex_core(
+    app: tauri::AppHandle,
+    confirm_legacy_restart: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = CORE_STARTUP.lock().map_err(|error| error.to_string())?;
+        ensure_cortex_core(app, confirm_legacy_restart.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn ensure_cortex_core(
+    app: tauri::AppHandle,
+    confirm_legacy_restart: bool,
+) -> Result<serde_json::Value, String> {
 
     let home = std::env::var("HOME").unwrap_or_default();
     let current_path = std::env::var("PATH").unwrap_or_default();
@@ -95,80 +121,76 @@ fn start_cortex_core(app: tauri::AppHandle) -> Result<bool, String> {
             .resource_dir()
             .map_err(|e| format!("无法定位应用资源目录: {e}"))?;
         let base = resource_dir.join("resources");
-        let script = if base.join("core").join("cortex-core.mjs").exists() {
-            base.join("core").join("cortex-core.mjs")
-        } else {
-            let desktop_script = PathBuf::from(format!("{home}/Desktop/cortex/server/cortex-core.mjs"));
-            if desktop_script.exists() {
-                desktop_script
-            } else {
-                return Err(format!("应用资源缺失: {}", base.join("core").join("cortex-core.mjs").display()));
-            }
-        };
-        let bundled_node = base.join("node");
-        let node = if bundled_node.exists() {
-            bundled_node
-        } else {
-            let sys_nodes = ["/opt/homebrew/bin/node", "/usr/local/bin/node"];
-            sys_nodes
-                .iter()
-                .map(PathBuf::from)
-                .find(|p| p.exists())
-                .unwrap_or_else(|| PathBuf::from("node"))
-        };
-        let engine = if base.join("core").join("engine").join("rpc-entry.js").exists() {
-            Some(base.join("core").join("engine").join("rpc-entry.js"))
-        } else {
-            let desktop_engine = PathBuf::from(format!("{home}/Desktop/cortex/runtime/packages/coding-agent/dist/bundle/rpc-entry.js"));
-            if desktop_engine.exists() {
-                Some(desktop_engine)
-            } else {
-                None
-            }
-        };
-        (node, script, resolve_workspace(&home), engine)
+        // Release must be self-contained. Falling back to a writable dev
+        // checkout makes a broken bundle silently run unrelated code.
+        let script = base.join("core").join("cortex-core.mjs");
+        if !script.exists() {
+            return Err(format!("应用资源缺失: {}", script.display()));
+        }
+        let node = base.join("node");
+        if !node.is_file() {
+            return Err("Cortex 自带的 Node 运行时缺失，请重新安装。".into());
+        }
+        let engine = base.join("core").join("engine").join("rpc-entry.js");
+        if !engine.exists() {
+            return Err(format!("引擎资源缺失: {}", engine.display()));
+        }
+        (node, script, resolve_workspace(&home), Some(engine))
     };
 
-    let mut command = std::process::Command::new(&node_bin);
+    let mut command = Command::new(&node_bin);
     command
-        .arg(&script)
+        .arg(script.with_file_name("desktop-core-manager.mjs"))
         .current_dir(&workspace)
         .env("PATH", extended_path)
         .env("CORTEX_WORKSPACE", &workspace)
-        .env("CORTEX_NODE_BIN", &node_bin);
+        .env("CORTEX_NODE_BIN", &node_bin)
+        .env("CORTEX_PORT", "8765")
+        .env("CORTEX_APP_VERSION", env!("CARGO_PKG_VERSION"));
     if let Some(engine) = engine_entry {
         command.env("CORTEX_ENGINE_ENTRY", engine);
     }
-    command
-        .spawn()
-        .map_err(|e| format!("无法启动 Cortex Core: {e}"))?;
-
-    for _ in 0..30 {
-        std::thread::sleep(Duration::from_millis(100));
-        if check_cortex_core_status() {
-            return Ok(true);
-        }
+    if confirm_legacy_restart {
+        command.arg("--confirm-legacy-restart");
     }
-
-    Ok(check_cortex_core_status())
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("无法启动 Cortex Core: {e}"))?;
+    if !output.status.success() {
+        return Err("Cortex Core 启动程序异常退出，请重试连接。".into());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|_| "Cortex Core 启动程序返回无效状态。".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(workbench_terminal::Terminals::default())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // A second launch must activate the existing window, not create a
+            // second transparent window with its own state.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_shell::init())
-        .setup(|app| {
-            // Start Cortex Core in the background on launch.
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let _ = start_cortex_core(handle);
-            });
+        .setup(|_app| {
+            // Core is started by the window JS through `start_cortex_core`
+            // (see cortexEngine.ts). Spawning here too raced the lock and left
+            // two half-started node processes, so this side stays passive.
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_system_info,
-            check_cortex_core_status,
-            start_cortex_core
+            get_workbench_agent_secret,
+            start_cortex_core,
+            workbench_terminal::terminal_open,
+            workbench_terminal::terminal_read,
+            workbench_terminal::terminal_input,
+            workbench_terminal::terminal_resize,
+            workbench_terminal::terminal_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

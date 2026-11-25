@@ -1,0 +1,50 @@
+# Cortex 当前协作状态
+
+更新时间：2026-11-25 02:44（Asia/Shanghai）。
+记录性质：**已完成 T003-4-R2（修复 Profile 交接子进程 `CORTEX_HANDOFF_CHILD=1` 外调越权）：隔离复现证实修复前 `A → default` 交接子进程（`CORTEX_PROFILE=default`、`CORTEX_HANDOFF_CHILD=1`、`CORTEX_RUN_APPROVAL_MODE=full`）调用 `codex exec` 与 `mcp__codex__exec` 均被放行且假 `codex` 实际执行（`fakeCliRunCount=1`）；现已落地 `isHandoffChildContext` / `isExternalAgentRestrictedContext` 独立交接子进程判定、`cortex-security.js` 启动期宿主上下文捕获与 `NON_PARITY_BYPASSABLE_CODES` 免疫 `full` 模式、子命令包执行器与 `.pi/mcp.json` 识别、`profile-handoff.mjs` 禁用 `delegate_agent`/`list_external_agents`、`cortex-core.mjs` 交接子进程绝不发 capability 租约；新增 `test-handoff-child-no-external-agents.mjs` 并注册进 `verify-core.mjs`，19 套受影响回归 173/173 全通过；交付记录写入 [T003-4-R2-gemini.md](reports/T003-4-R2-gemini.md)。执行已完成，用户验收状态保持 `review_ready`，本轮完成后停止。**
+
+## 当前状态
+
+| 字段 | 值 |
+| --- | --- |
+| 当前任务 | **T003-4-R2：修复 Profile 交接子进程（`CORTEX_HANDOFF_CHILD=1`）外调越权** |
+| 执行者 | Gemini（Antigravity） |
+| 状态 | **`review_ready`**（**执行已完成**：修复前隔离复现确认 + 修复后专项 2/2 与 19 套受影响回归 173/173 全通过，假 CLI 实际执行次数 `0`、交接阶段 Mock ACP 启动次数 `0`；**验收状态**：待用户确认） |
+| 报告路径 | [docs/ai/reports/T003-4-R2-gemini.md](reports/T003-4-R2-gemini.md) |
+| 代码基线 | 分支 `main` / Git HEAD `21ce966ba2b31f7fe1d2a628a652d349ae84e7fc`（保留全部原有未提交与未跟踪改动；未触碰 `~/.cortex` 真实 Profile 或 `/Applications/Cortex.app`；未重构权限系统，未改动目标模式/专家团/任务库/学习系统） |
+| 当前运行实例 | 前序开发实例未被本轮干扰或修改；如需从界面实测最新代码，请重启工作区 `node server/cortex-core.mjs`。 |
+| 最新项目决策（同步 PROJECT.md） | `D001` Profile 不具备调度 Claude Code/Codex CLI/Gemini CLI 等外部 Agent 的能力（独立于 `dutyEnforcementEnabled`/`read_only`/`no_shell`，不自动转发主 Agent 代为外包，且交接给 `default` 的子进程同样不得借主 Agent 身份外调）；`D002` 保留内部 Profile A→B→A 受控协作；`D003` Goal 卡片已移除，原卡片联动任务作废；`D004` 后续目标交互参照 Codex「目标」，智能路由/Bot 组织/持续学习继续保留在总体规划清单。 |
+| 验证结果 | **修复前隔离复现**：模拟宿主 `A → default` 交接子进程（`CORTEX_PROFILE=default`、`CORTEX_HANDOFF_CHILD=1`、`CORTEX_RUN_APPROVAL_MODE=full`）执行 `codex exec` 与 `mcp__codex__exec` 均未被拦截（`shellBlocked: false`, `mcpBlocked: false`, `fakeCliRunCount: 1`）。<br>**修复后专项与回归验证**（当前工作区 `server/cortex-core.mjs` + 受控 Fake 引擎 + 假 CLI 二进制计数 + Mock ACP，未调用真实外部 CLI/LLM）：<br>- `scripts/test-handoff-child-no-external-agents.mjs`：**2 / 2 通过（3.10s）**——`A → default` 合法内部交接（`git`/`node`/普通 MCP）成功回传；外调 CLI / `npm exec` / `pnpm dlx` / `yarn dlx` / `pipx run` / `uv tool run` / `sh -c` / `mcp__codex__*` / `agent/mcp.json` 与 `.pi/mcp.json` 包装别名在 `full` 模式与 env 篡改下全部被阻断，**假 CLI 执行次数 `0`、交接阶段 Mock ACP 启动次数 `0`**；普通 `default` 主 Agent 直接调用已授权 `mock-acp` 仍正常（`200`，`spawnCount=1`）。<br>- 17 套受影响回归（含 `test-handoff-child-no-external-agents.mjs`、`test-profile-no-external-agents.mjs`、`test-security-policy.mjs`、`test-dual-profile-handoff.mjs`、`test-bots.mjs`、`test-goal-run-duty-delegation.mjs` 等）**165 / 165 通过（9.39s）**；附加 `test-bot-admission-security-review.mjs` + `test-workbench-surface.mjs` **8 / 8 通过（0.96s）**（合计 19 套 **173 / 173 通过**）。 |
+| 已覆盖 vs 未覆盖边界 | **本轮覆盖**：`CORTEX_HANDOFF_CHILD=1`（含 `A → default`）下直接外调工具、Shell CLI 与已识别包执行器/嵌套包装、named/`agent/mcp.json`/`.cortex/mcp.json`/`.pi/mcp.json` MCP 包装器的应用层硬阻断，且不受 `full`/Plan/Goal 模式及子进程 env 篡改影响；普通主 Agent、A→B→A 内部交接、独立外部 Bot、普通 CLI/MCP 均无回退。<br>**未覆盖边界（诚实声明）**：应用层静态检查非 OS 级沙箱；未注册本地自定义包装脚本/重命名二进制、动态间接执行器（`eval`/`make`/`xargs`/`find -exec`/`docker run`/`osascript`）、远端不透明 HTTP/SSE MCP 后端、同 UID OS 层绕过均未覆盖；`/api/bots*` 与独立外部 Bot 归属未改。 |
+| 推荐下一任务 | 待用户验收 T003-4-R2 后，可选推进「独立外部 Bot 归属与 `/api/bots*` 身份边界」（H-2 剩余缺口），或直接进入 D004 参照 Codex「目标」的新版目标交互阶段（本轮停止）。 |
+| 前序调研与归档 | [T003-4-R1-gemini.md](reports/T003-4-R1-gemini.md) · [T003-4-gemini.md](reports/T003-4-gemini.md) · [T003-3-gemini.md](reports/T003-3-gemini.md) · [T003-2-gemini.md](reports/T003-2-gemini.md) · [T003-1-gemini.md](reports/T003-1-gemini.md) · [CHAIN-CURRENT-DEEPSEEK.md](reports/CHAIN-CURRENT-DEEPSEEK.md) |
+| 历史归档报告 | [T001](reports/T001-gemini.md) · [T002](reports/T002-gemini.md) · [T003](reports/T003-gemini.md) · [T004](reports/T004-gemini.md) · [T005](reports/T005-gemini.md) · [T006](reports/T006-gemini.md) · [T007](reports/T007-gemini.md) · [T008](reports/T008-gemini.md) |
+| 目标仓库绝对路径 | `/Users/zy/Desktop/cortex` |
+| 业务验收与追踪契约 | [ACCEPTANCE.md](ACCEPTANCE.md) · [TRACE-CONTRACT.md](TRACE-CONTRACT.md) · [FUSION-BLUEPRINT.md](FUSION-BLUEPRINT.md) |
+
+## 任务进度总览
+
+| 任务 | 主题 | 状态 | 报告 |
+| --- | --- | --- | --- |
+| T001 | 现状排查与最小改造切入点 | `review_ready`（已确认） | [T001-gemini.md](reports/T001-gemini.md) |
+| T002-1 | 现有四类任务记录统一只读查询可行性核验（业务代码只读） | `review_ready` | [T002-1-gemini.md](reports/T002-1-gemini.md) |
+| T002-2 | 统一只读任务查询视图 `GET /api/tasks/unified` 与 6 组专项测试 | `review_ready` | [T002-2-gemini.md](reports/T002-2-gemini.md) |
+| T002-3 | 统一任务记录界面的最小接入（列表、详情抽屉、Profile 隔离与状态诚实） | `review_ready` | [T002-3-gemini.md](reports/T002-3-gemini.md) |
+| T003-1 | 通用双 Profile 委派与结果回传 + Profile 隔离与职责准入 | `review_ready` | [T003-1-gemini.md](reports/T003-1-gemini.md) |
+| T003-2 | 将“需要委派”落实为宿主可检查的执行约束 | `review_ready` | [T003-2-gemini.md](reports/T003-2-gemini.md) |
+| T003-3 | Goal Run 接入现有 Profile 职责与委派完成约束 | `review_ready` | [T003-3-gemini.md](reports/T003-3-gemini.md) |
+| T003-4 | 落实 Profile 禁止调度外部 Agent 的角色边界 | `review_ready` | [T003-4-gemini.md](reports/T003-4-gemini.md) |
+| T003-4-R1 | 核实并修复 `/api/workbench/agents` 调用身份旁路 | `review_ready` | [T003-4-R1-gemini.md](reports/T003-4-R1-gemini.md) |
+| T003-4-R2 | 修复 Profile 交接子进程（`CORTEX_HANDOFF_CHILD=1`）外调越权 | **`review_ready`** | [T003-4-R2-gemini.md](reports/T003-4-R2-gemini.md) |
+| T002 | 统一验证入口、业务验收清单、追踪契约与防漂移测试 | `done` | [T002-gemini.md](reports/T002-gemini.md) |
+| T003 | 上下文五层压缩接通、断路器持久化与提示词缓存分裂 | `done` | [T003-gemini.md](reports/T003-gemini.md) |
+| T004 | 执行循环止损（`empty_response_guard`/预算）与文件检查点回退（含 UI） | `done` | [T004-gemini.md](reports/T004-gemini.md) |
+| T005 | Profile 真隔离（前端工作区 + `/api/mcp`）与结构化专业边界（含 UI） | `done` | [T005-gemini.md](reports/T005-gemini.md) |
+| T006 | 统一持久任务追踪、带工具跨 Profile 交接、只读 Reviewer 与 Supervision 抽屉（含 UI） | `done` | [T006-gemini.md](reports/T006-gemini.md) |
+| T007 | 记忆自清洁（`autoDream`）与受控技能进化闭环（`/learn` + `curator`，含 UI） | `done` | [T007-gemini.md](reports/T007-gemini.md) |
+| T008 | Bot 确定性准入值守、休眠补跑与安全审查深化（含 UI） | `done` | [T008-gemini.md](reports/T008-gemini.md) |
+
+## 备注
+
+- 离线环境下 `runtime/packages/coding-agent/dist/bundle/rpc-entry.js` 缺少本地 rolldown 原生绑定未重新打包；`T003` 中对 `runtime/packages/coding-agent/src/` 的 `.ts` 源码改造已通过 Node 26 类型剥离在 `verify:core` 中实测通过，待联网或原生构建环境补一次 runtime 打包即可同步到桌面端内置 bundle。
+- 所有改动均保持增量兼容，未改动或重置仓库原有未提交文件。

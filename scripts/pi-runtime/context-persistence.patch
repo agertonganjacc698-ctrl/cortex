@@ -1,0 +1,418 @@
+diff --git a/packages/coding-agent/src/core/agent-session.ts b/packages/coding-agent/src/core/agent-session.ts
+index 8345b69..8fcbaa9 100644
+--- a/packages/coding-agent/src/core/agent-session.ts
++++ b/packages/coding-agent/src/core/agent-session.ts
+@@ -540,6 +540,8 @@ export class AgentSession {
+ 	private _baseSystemPromptOptions!: NormalizedBuildSystemPromptOptions;
+ 	/** Prompt options after before_agent_start mutations for the active run. */
+ 	private _runSystemPromptOptions?: NormalizedBuildSystemPromptOptions;
++	/** Timestamp of the previous outbound LLM request projection (for cold-cache pruning). */
++	private _lastContextRequestAt = 0;
+ 
+ 	constructor(config: AgentSessionConfig) {
+ 		this.agent = config.agent;
+@@ -566,12 +568,14 @@ export class AgentSession {
+ 		this._excludedTools = config.excludedToolNames ? createToolNameMatcher(config.excludedToolNames) : undefined;
+ 		this._baseToolsOverride = config.baseToolsOverride;
+ 		this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
++		const sessionFile = this.sessionManager.getSessionFile();
+ 		this._contextEngine = createContextEngine({
+ 			engine: this.settingsManager.getCompactionEngine(),
+ 			legacy: {
+ 				getSettings: () => this.settingsManager.getCompactionSettings(this.model),
+ 				compact: (request) => this._runEngineCompaction(request),
+ 			},
++			...(sessionFile ? { cortexOptions: { guardStatePath: `${sessionFile}.compressor-guard.json` } } : {}),
+ 		});
+ 
+ 		// Always subscribe to agent events for internal handling
+@@ -582,6 +586,7 @@ export class AgentSession {
+ 		this._installAgentRequestProjection();
+ 		this._installAgentBoundaryHooks();
+ 		this._installHiddenDeclarationsProjection();
++		this._installContextPruneProjection();
+ 		this._installAgentForcedPromptProjection();
+ 
+ 		this._buildRuntime({
+@@ -1931,6 +1936,42 @@ export class AgentSession {
+ 		};
+ 	}
+ 
++	/**
++	 * Deterministic pre-request tool-result pruning for engines that support it (e.g. CortexCompressor).
++	 * Operates strictly on the outbound request projection; persisted session history and
++	 * `agent.state.messages` remain untouched for export, rewind, and `session_search`.
++	 */
++	private _installContextPruneProjection(): void {
++		const previousTransformContext = this.agent.transformContext;
++		this.agent.transformContext = async (messages, signal) => {
++			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
++			const prune = this._contextEngine.pruneToolResults;
++			if (!prune || transformed.length === 0) return transformed;
++
++			const now = Date.now();
++			const coldCache = this._lastContextRequestAt > 0 && now - this._lastContextRequestAt >= 300_000;
++			this._lastContextRequestAt = now;
++
++			const status = this._contextEngine.getStatus();
++			const estimatedTokens = estimateContextTokens(transformed).tokens;
++			const currentTokens = Math.max(estimatedTokens, status.lastPromptTokens);
++			const thresholdTokens = status.thresholdTokens;
++			const shouldPrune = coldCache || (thresholdTokens > 0 && currentTokens >= Math.floor(thresholdTokens * 0.75));
++			if (!shouldPrune) return transformed;
++
++			try {
++				const result = await prune.call(this._contextEngine, {
++					messages: transformed,
++					currentTokens,
++					coldCache,
++				});
++				return result.messages;
++			} catch {
++				return transformed;
++			}
++		};
++	}
++
+ 	private _installAgentForcedPromptProjection(): void {
+ 		const previousTransformContext = this.agent.transformContext;
+ 		this.agent.transformContext = async (messages, signal) => {
+@@ -3063,6 +3104,7 @@ export class AgentSession {
+ 
+ 			const settings = this.settingsManager.getCompactionSettings(model);
+ 			const pathEntries = this.sessionManager.getBranch();
++			const compactionStartLeafId = this.sessionManager.getLeafId();
+ 
+ 			const preparation = prepareCompaction(pathEntries, settings);
+ 			if (!preparation) {
+@@ -3140,6 +3182,9 @@ export class AgentSession {
+ 			if (this._compactionAbortController.signal.aborted) {
+ 				throw new Error("Compaction cancelled");
+ 			}
++			if (this.sessionManager.getLeafId() !== compactionStartLeafId) {
++				throw new Error("Compaction discarded: session branch changed while summarizing");
++			}
+ 
+ 			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
+ 			const newEntries = this.sessionManager.getEntries();
+@@ -3421,6 +3466,7 @@ export class AgentSession {
+ 			}
+ 
+ 			const pathEntries = this.sessionManager.getBranch();
++			const compactionStartLeafId = this.sessionManager.getLeafId();
+ 			const preparation = prepareCompaction(pathEntries, settings);
+ 			if (!preparation) {
+ 				return false;
+@@ -3490,6 +3536,9 @@ export class AgentSession {
+ 				throw new Error("Compaction could not reduce context; keeping the original transcript");
+ 			}
+ 			abortController.signal.throwIfAborted();
++			if (this.sessionManager.getLeafId() !== compactionStartLeafId) {
++				throw new Error("Compaction discarded: session branch changed while summarizing");
++			}
+ 
+ 			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
+ 			const newEntries = this.sessionManager.getEntries();
+diff --git a/packages/coding-agent/src/core/context-engine/cortex-compressor.ts b/packages/coding-agent/src/core/context-engine/cortex-compressor.ts
+index 1f4bfd5..8091e22 100644
+--- a/packages/coding-agent/src/core/context-engine/cortex-compressor.ts
++++ b/packages/coding-agent/src/core/context-engine/cortex-compressor.ts
+@@ -17,11 +17,14 @@
+  *   session's. The engine only bounds the summarizer input and enriches the result
+  *   with deterministic anchors and a `session_search` recovery pointer.
+  *
+- * Persistence limitation: guard state (breaker, cooldowns, structural backoff,
+- * thrashing streak, counters) is in memory in v1. A rebuilt engine/session starts
+- * with fresh guards; `getStatus()` exposes the state and reports
+- * `guardStatePersisted: false`. Threshold and prompt-token state are recomputed from
+- * the current window/model and usage/estimates, so they need no persisted state.
++ * Guard persistence: guard state (breaker, cooldowns, structural backoff, thrashing
++ * streak, counters) is persisted atomically per session when `guardStatePath` or a
++ * custom `guardStateStore` is supplied (as `AgentSession` does for file-backed
++ * sessions), so a restarted engine keeps active cooldowns and breaker strikes. When
++ * constructed without a durable store (e.g. in-memory sessions or unit tests), guards
++ * stay in memory and `getStatus()` reports `guardStatePersisted: false`. Threshold
++ * and prompt-token state are recomputed from the current window/model and
++ * usage/estimates, so they need no persisted state.
+  *
+  * Lean-tail commit limitation: `CompressionInput` carries the session's prepared
+  * `firstKeptEntryId` but not the entry ids of individual messages. The engine can
+@@ -32,6 +35,8 @@
+  * of 20K sits inside the 10K-25K lean band).
+  */
+ 
++import fs from "node:fs";
++import path from "node:path";
+ import type { AgentMessage } from "@earendil-works/pi-agent-core";
+ import type { Api, ImageContent, JsonObject, Model, TextContent, Usage } from "@earendil-works/pi-ai/compat";
+ import {
+@@ -138,6 +143,95 @@ export interface CortexCompressorOptions {
+ 	fallbackMaxChars?: number;
+ 	/** Injected wall clock for deterministic tests. */
+ 	now?: () => number;
++	/** Optional JSON file path used to persist anti-thrash / circuit-breaker guard state atomically. */
++	guardStatePath?: string;
++	/** Optional custom durable store for guard state (takes precedence over `guardStatePath`). */
++	guardStateStore?: CortexGuardStateStore;
++}
++
++export interface CortexGuardState {
++	version: 1;
++	sessionId: string;
++	ineffectiveCount: number;
++	ineffectiveTrippedAt: number;
++	cooldownUntil: number;
++	cooldownError?: string;
++	timeoutFailureCount: number;
++	structuralBackoffUntil: number;
++	thrashingUntil: number;
++	overThresholdStreak: number;
++	lastFailureClass?: SummaryFailureClass;
++	updatedAt: number;
++}
++
++export interface CortexGuardStateStore {
++	load(sessionId: string): CortexGuardState | undefined;
++	save(state: CortexGuardState): void;
++}
++
++const VALID_FAILURE_CLASSES = new Set<SummaryFailureClass>([
++	"timeout",
++	"stall",
++	"summary",
++	"empty",
++	"unavailable",
++	"no_reduction",
++]);
++
++function asNonNegativeNumber(value: unknown): number {
++	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
++}
++
++function normalizeGuardState(raw: unknown, expectedSessionId: string): CortexGuardState | undefined {
++	if (!raw || typeof raw !== "object") return undefined;
++	const obj = raw as Record<string, unknown>;
++	if (obj.version !== 1) return undefined;
++	const storedSessionId = typeof obj.sessionId === "string" ? obj.sessionId : "";
++	if (expectedSessionId && storedSessionId && storedSessionId !== expectedSessionId) return undefined;
++	const rawFailureClass = typeof obj.lastFailureClass === "string" ? (obj.lastFailureClass as SummaryFailureClass) : undefined;
++	const lastFailureClass = rawFailureClass && VALID_FAILURE_CLASSES.has(rawFailureClass) ? rawFailureClass : undefined;
++	return {
++		version: 1,
++		sessionId: expectedSessionId || storedSessionId,
++		ineffectiveCount: Math.floor(asNonNegativeNumber(obj.ineffectiveCount)),
++		ineffectiveTrippedAt: asNonNegativeNumber(obj.ineffectiveTrippedAt),
++		cooldownUntil: asNonNegativeNumber(obj.cooldownUntil),
++		...(typeof obj.cooldownError === "string" && obj.cooldownError ? { cooldownError: obj.cooldownError.slice(0, 200) } : {}),
++		timeoutFailureCount: Math.floor(asNonNegativeNumber(obj.timeoutFailureCount)),
++		structuralBackoffUntil: asNonNegativeNumber(obj.structuralBackoffUntil),
++		thrashingUntil: asNonNegativeNumber(obj.thrashingUntil),
++		overThresholdStreak: Math.floor(asNonNegativeNumber(obj.overThresholdStreak)),
++		...(lastFailureClass ? { lastFailureClass } : {}),
++		updatedAt: asNonNegativeNumber(obj.updatedAt),
++	};
++}
++
++/**
++ * Atomic JSON file store for CortexCompressor guard state.
++ * Fail-open on any read/write error so I/O issues never block conversation turns.
++ */
++export function createFileGuardStateStore(filePath: string): CortexGuardStateStore {
++	return {
++		load(sessionId: string): CortexGuardState | undefined {
++			try {
++				if (!fs.existsSync(filePath)) return undefined;
++				const text = fs.readFileSync(filePath, "utf8");
++				return normalizeGuardState(JSON.parse(text), sessionId);
++			} catch {
++				return undefined;
++			}
++		},
++		save(state: CortexGuardState): void {
++			try {
++				fs.mkdirSync(path.dirname(filePath), { recursive: true });
++				const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
++				fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
++				fs.renameSync(tmp, filePath);
++			} catch {
++				// Best-effort durable persistence: never fail a turn over a guard-file write error.
++			}
++		},
++	};
+ }
+ 
+ export interface CortexContextStatus extends ContextStatus {
+@@ -153,7 +247,7 @@ export interface CortexContextStatus extends ContextStatus {
+ 	lastFailureClass?: SummaryFailureClass;
+ 	lastToolResultsPruned: number;
+ 	toolResultsPrunedTotal: number;
+-	guardStatePersisted: false;
++	guardStatePersisted: boolean;
+ }
+ 
+ interface ResolvedCortexOptions {
+@@ -968,6 +1062,7 @@ export class CortexCompressor implements ContextEngine {
+ 
+ 	private readonly deps: LegacyCompressorDeps;
+ 	private readonly options: ResolvedCortexOptions;
++	private readonly guardStore: CortexGuardStateStore | undefined;
+ 
+ 	private sessionId = "";
+ 	private modelKey = "";
+@@ -995,6 +1090,12 @@ export class CortexCompressor implements ContextEngine {
+ 	constructor(deps: LegacyCompressorDeps, options: CortexCompressorOptions = {}) {
+ 		this.deps = deps;
+ 		this.options = resolveOptions(options);
++		this.guardStore =
++			options.guardStateStore ??
++			(options.guardStatePath ? createFileGuardStateStore(options.guardStatePath) : undefined);
++		if (this.guardStore) {
++			this.loadGuardState("");
++		}
+ 	}
+ 
+ 	updateFromResponse(usage: Usage): void {
+@@ -1024,6 +1125,7 @@ export class CortexCompressor implements ContextEngine {
+ 		this.toolResultsPrunedTotal = 0;
+ 		this.pendingPruneCount = 0;
+ 		this.resetGuards();
++		this.loadGuardState(input.sessionId);
+ 	}
+ 
+ 	private resetGuards(): void {
+@@ -1037,6 +1139,48 @@ export class CortexCompressor implements ContextEngine {
+ 		this.overThresholdStreak = 0;
+ 	}
+ 
++	private loadGuardState(sessionId: string): void {
++		if (!this.guardStore) return;
++		let loaded: CortexGuardState | undefined;
++		try {
++			loaded = this.guardStore.load(sessionId);
++		} catch {
++			return;
++		}
++		if (!loaded) return;
++		this.ineffectiveCount = loaded.ineffectiveCount;
++		this.ineffectiveTrippedAt = loaded.ineffectiveTrippedAt;
++		this.cooldownUntil = loaded.cooldownUntil;
++		this.cooldownError = loaded.cooldownError;
++		this.timeoutFailureCount = loaded.timeoutFailureCount;
++		this.structuralBackoffUntil = loaded.structuralBackoffUntil;
++		this.thrashingUntil = loaded.thrashingUntil;
++		this.overThresholdStreak = loaded.overThresholdStreak;
++		this.lastFailureClass = loaded.lastFailureClass;
++	}
++
++	private persistGuardState(): void {
++		if (!this.guardStore) return;
++		try {
++			this.guardStore.save({
++				version: 1,
++				sessionId: this.sessionId,
++				ineffectiveCount: this.ineffectiveCount,
++				ineffectiveTrippedAt: this.ineffectiveTrippedAt,
++				cooldownUntil: this.cooldownUntil,
++				...(this.cooldownError ? { cooldownError: this.cooldownError } : {}),
++				timeoutFailureCount: this.timeoutFailureCount,
++				structuralBackoffUntil: this.structuralBackoffUntil,
++				thrashingUntil: this.thrashingUntil,
++				overThresholdStreak: this.overThresholdStreak,
++				...(this.lastFailureClass ? { lastFailureClass: this.lastFailureClass } : {}),
++				updatedAt: this.now(),
++			});
++		} catch {
++			// Fail open: persistence failure must never crash compaction or turns.
++		}
++	}
++
+ 	private now(): number {
+ 		return this.options.now();
+ 	}
+@@ -1105,10 +1249,14 @@ export class CortexCompressor implements ContextEngine {
+ 			if (!allowRecoveryProbe) {
+ 				return { reason: "ineffective", detail: `ineffective:${this.ineffectiveCount}` };
+ 			}
+-			if (this.ineffectiveTrippedAt <= 0) this.ineffectiveTrippedAt = now;
++			if (this.ineffectiveTrippedAt <= 0) {
++				this.ineffectiveTrippedAt = now;
++				this.persistGuardState();
++			}
+ 			if (now - this.ineffectiveTrippedAt >= this.options.antiThrashRecoveryMs) {
+ 				this.ineffectiveCount = Math.max(1, this.options.ineffectiveTripCount - 1);
+ 				this.ineffectiveTrippedAt = 0;
++				this.persistGuardState();
+ 				return undefined;
+ 			}
+ 			return {
+@@ -1354,6 +1502,7 @@ export class CortexCompressor implements ContextEngine {
+ 		} else {
+ 			this.overThresholdStreak = 0;
+ 		}
++		this.persistGuardState();
+ 
+ 		return {
+ 			messages: input.compressed.messages,
+@@ -1383,18 +1532,20 @@ export class CortexCompressor implements ContextEngine {
+ 				anchorsIncluded: input.anchorsIncluded,
+ 				sessionRecoveryPointer: input.recoveryIncluded,
+ 				ineffectiveCount: this.ineffectiveCount,
+-				guardStatePersisted: false,
++				guardStatePersisted: Boolean(this.guardStore),
+ 			},
+ 		};
+ 	}
+ 
+ 	private recordStructuralNoOp(now: number): void {
+ 		this.structuralBackoffUntil = now + this.options.structuralNoOpBackoffMs;
++		this.persistGuardState();
+ 	}
+ 
+ 	private recordIneffectiveStrike(now: number): void {
+ 		this.ineffectiveCount++;
+ 		if (this.ineffectiveCount >= this.options.ineffectiveTripCount) this.ineffectiveTrippedAt = now;
++		this.persistGuardState();
+ 	}
+ 
+ 	private recordSummaryFailure(failureClass: SummaryFailureClass, error: unknown): void {
+@@ -1409,6 +1560,7 @@ export class CortexCompressor implements ContextEngine {
+ 		this.cooldownUntil = Math.max(this.cooldownUntil, now + cooldown);
+ 		const text = error instanceof Error ? error.message : String(error);
+ 		this.cooldownError = elideMiddle(text, 200);
++		this.persistGuardState();
+ 	}
+ 
+ 	private clearSummaryFailure(): void {
+@@ -1416,6 +1568,7 @@ export class CortexCompressor implements ContextEngine {
+ 		this.cooldownError = undefined;
+ 		this.timeoutFailureCount = 0;
+ 		this.lastFailureClass = undefined;
++		this.persistGuardState();
+ 	}
+ 
+ 	/**
+@@ -1641,7 +1794,7 @@ export class CortexCompressor implements ContextEngine {
+ 			...(this.lastFailureClass ? { lastFailureClass: this.lastFailureClass } : {}),
+ 			lastToolResultsPruned: this.lastToolResultsPruned,
+ 			toolResultsPrunedTotal: this.toolResultsPrunedTotal,
+-			guardStatePersisted: false,
++			guardStatePersisted: Boolean(this.guardStore),
+ 		};
+ 	}
+ }
+diff --git a/packages/coding-agent/src/core/context-engine/index.ts b/packages/coding-agent/src/core/context-engine/index.ts
+index 27cb3fc..828c24b 100644
+--- a/packages/coding-agent/src/core/context-engine/index.ts
++++ b/packages/coding-agent/src/core/context-engine/index.ts
+@@ -15,8 +15,11 @@ export * from "./types.ts";
+ export { LegacyCompressor, type LegacyCompactionRequest, type LegacyCompressorDeps } from "./legacy-compressor.ts";
+ export {
+ 	CortexCompressor,
++	createFileGuardStateStore,
+ 	type CortexCompressorOptions,
+ 	type CortexContextStatus,
++	type CortexGuardState,
++	type CortexGuardStateStore,
+ 	type SummaryFailureClass,
+ } from "./cortex-compressor.ts";
+ 

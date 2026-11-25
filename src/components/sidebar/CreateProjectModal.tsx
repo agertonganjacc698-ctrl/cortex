@@ -5,7 +5,12 @@ import { useWorkspaceStore, DEFAULT_PROJECT_ID } from '../../store/useWorkspaceS
 interface CreateProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreateProject: (name: string, folderPath?: string, memoryMode?: string) => void;
+  onCreateProject: (
+    name: string,
+    folderPath?: string,
+    memoryMode?: string,
+    folderKind?: 'code' | 'work'
+  ) => void;
 }
 
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
@@ -20,6 +25,18 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     (state) => state.projects.find((project) => project.id === DEFAULT_PROJECT_ID)?.folderPath || ''
   );
   const workspaceName = useWorkspaceStore((state) => state.projectName);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -37,10 +54,40 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     } catch {}
   };
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const finalName = projectName.trim() || '新项目';
-    onCreateProject(finalName, selectedFolder || undefined);
+    let folderPath = selectedFolder || undefined;
+    if (!folderPath) {
+      // No folder picked: ask the bridge to create a dedicated folder on the
+      // Desktop so the project never falls back to the cortex workspace.
+      try {
+        const res = await fetch('http://127.0.0.1:8765/api/projects/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: finalName }),
+        });
+        const data = await res.json();
+        if (res.ok && data.path) {
+          folderPath = data.path;
+          setSelectedFolder(data.path);
+        }
+      } catch {}
+    }
+    // Codex-style split: is this folder a code project or a plain work folder?
+    let folderKind: 'code' | 'work' | undefined;
+    if (folderPath) {
+      try {
+        const res = await fetch('http://127.0.0.1:8765/api/folder/kind', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: folderPath }),
+        });
+        const data = await res.json();
+        if (res.ok && data.kind) folderKind = data.kind;
+      } catch {}
+    }
+    onCreateProject(finalName, folderPath, undefined, folderKind);
     setProjectName('');
     setSelectedFolder('');
     onClose();
@@ -54,7 +101,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs select-none font-body animate-in fade-in duration-150"
     >
       {/* Dialog Card strictly centered in window (media_1794683812684_22254039.png) */}
-      <div className="w-[480px] max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200/90 ios-modal-spring text-slate-800 relative z-[1000]">
+      <div className="w-[min(480px,92vw)] bg-white rounded-3xl p-6 shadow-2xl border border-slate-200/90 ios-modal-spring text-slate-800 relative z-[1000]">
         {/* Title Bar */}
         <div className="flex items-center justify-between pb-3">
           <h3 className="text-base font-bold text-slate-900 tracking-tight">创建项目</h3>
@@ -122,7 +169,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                     </button>
 
                     {showAddMenu && (
-                      <div className="absolute top-6 left-1/2 -translate-x-1/2 w-48 bg-white rounded-xl p-1 shadow-lg border border-slate-200 z-10 text-left">
+                      <div className="absolute top-6 left-1/2 -translate-x-1/2 w-48 bg-white rounded-xl p-1 shadow-lg border border-slate-200 z-10 text-left ios-spring-pop-top">
                         <button
                           type="button"
                           onClick={handlePickLocalFolder}

@@ -3,6 +3,49 @@ dist/
 .cache/
 src-tauri/target/
 src-tauri/resources/
+src-tauri/resources-desktop/
 .DS_Store
 *.log
-runtime/
+# Runtime source is versioned; dependencies and compiled output stay local.
+runtime/node_modules/
+
+# 构建产物：安装包体积达数 GB，只发布不入库
+release/
+
+# 本地运行时数据：会话库 / pnpm 全局存储索引 / Playwright 产物
+data.db
+data.db-journal
+data.db-wal
+data.db-shm
+.pnpm-store/
+.playwright-mcp/
+
+# Built-in purge payload ships its own dependency shim; keep it in the repo.
+!server/purge/node_modules/
+!server/purge/node_modules/**
+
+# Upstream dsh-purge source tree (the runtime payload is vendored in server/purge).
+dsh-purge/
+
+# Private platform configuration and locally generated evidence.
+.env
+.env.*
+!.env.example
+output/
+*.pem
+*.key
+
+# Upstream migration snapshots contain session/database records; not needed by Cortex CI.
+runtime/apps/p2/test/fixtures/pre-files-data/
+runtime/apps/p2/test/fixtures/v1-data/
+runtime/packages/chord/test/schema/stored/store.db
+runtime/packages/chord/test/schema/stored/archive.jsonl
+runtime/packages/coding-agent/test/fixtures/before-compaction.jsonl
+runtime/packages/coding-agent/test/fixtures/large-session.jsonl
+*.sqlite-shm
+*.sqlite-wal
+
+# Original user attachments stay local; normalized project decisions are versioned.
+docs/ai/sources/*.zip
+docs/ai/sources/*.png
+mermaid-diagram.png

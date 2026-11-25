@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cortex 破解小队</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12161f; --line:#222a38; --text:#dbe3f0; --muted:#7f8ca3;
+    --accent:#ff5d7a; --ok:#37d399; --warn:#ffb545; --bad:#ff5f56; --info:#5aa9ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.5 -apple-system,"SF Pro SC","PingFang SC",Menlo,monospace;background:var(--bg);color:var(--text)}
+  header{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:12px;padding:10px 16px;background:rgba(11,13,18,.95);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+  header h1{margin:0;font-size:14px;letter-spacing:.5px;font-weight:600}
+  header h1 span{color:var(--accent)}
+  select,input,button{background:#0f141d;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+  button{cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  .grow{flex:1}
+  .muted{color:var(--muted)}
+  nav{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);position:sticky;top:47px;background:var(--bg);z-index:8;flex-wrap:wrap}
+  nav button{background:transparent;border:1px solid transparent;padding:5px 10px;border-radius:6px;color:var(--muted)}
+  nav button.active{background:var(--panel);border-color:var(--line);color:var(--text)}
+  main{padding:14px 16px 60px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .card .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  .card .v{font-size:20px;font-weight:600;margin-top:2px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:#0e121a;position:sticky;top:0}
+  tr:hover td{background:#151a24}
+  td code{color:var(--info);word-break:break-all}
+  .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line)}
+  .s-critical{color:#fff;background:#8b1d2c;border-color:#b3273c}
+  .s-high{color:#ffd9df;background:#5c1b27;border-color:#8b2b3b}
+  .s-medium{color:#ffe9c2;background:#4a3413;border-color:#7a5620}
+  .s-low{color:#cfe4ff;background:#152c4a;border-color:#28496f}
+  .s-info{color:var(--muted)}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto}
+  .empty{padding:24px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:8px}
+  .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .hint{font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cortex 破解小队</h1>
+  <select id="eng" title="靶标"></select>
+  <button id="refresh">刷新</button>
+  <span class="grow"></span>
+  <span class="hint" id="stamp"></span>
+</header>
+<nav id="tabs"></nav>
+<main id="view"><div class="empty">加载中…</div></main>
+<script>
+const TABS = [
+  ['overview','概览'],['assets','资产'],['vulns','漏洞'],['creds','凭据'],
+  ['entries','入口'],['chain','攻击链'],['score','得分'],['report','报告'],
+  ['skills','技能库'],['env','环境']
+];
+let current = 'overview';
+let snap = null;
+let envData = null;
+
+const el = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sev = (s) => `<span class="pill s-${esc(s||'info')}">${esc(s||'info')}</span>`;
+const val = (v) => (v === null || v === undefined || v === '') ? '<span class="muted">-</span>' : esc(v);
+
+function renderTabs(){
+  el('tabs').innerHTML = TABS.map(([id,label]) =>
+    `<button data-tab="${id}" class="${id===current?'active':''}">${label}</button>`).join('');
+  for (const b of el('tabs').querySelectorAll('button')) b.onclick = () => { current = b.dataset.tab; renderTabs(); render(); };
+}
+
+function cards(rows){
+  return `<div class="cards">${rows.map(([k,v,c]) =>
+    `<div class="card"><div class="k">${esc(k)}</div><div class="v ${c||''}">${esc(v)}</div></div>`).join('')}</div>`;
+}
+
+function table(cols, rows){
+  if (!rows || rows.length === 0) return '<div class="empty">暂无数据</div>';
+  return `<table><thead><tr>${cols.map(c=>`<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${
+    rows.map(r=>`<tr>${cols.map(c=>`<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
+  }</tbody></table>`;
+}
+
+function render(){
+  const v = el('view');
+  if (!snap) { v.innerHTML = '<div class="empty">没有靶标数据</div>'; return; }
+  const s = snap.summary || {};
+  const assets = snap.assets || [];
+  const vulns = snap.vulns || [];
+  const creds = snap.creds || [];
+  const shells = snap.webshells || [];
+  const tunnels = snap.tunnels || [];
+  const chain = snap.chain || [];
+  const score = snap.score || {};
+
+  if (current === 'overview') {
+    v.innerHTML =
+      cards([
+        ['资产', s.assets ?? assets.length],
+        ['存活', s.liveAssets ?? '-', 'ok'],
+        ['开放端口', s.openPorts ?? '-'],
+        ['漏洞', s.vulns ?? vulns.length, vulns.length ? 'warn' : ''],
+        ['凭据', s.credentials ?? creds.length],
+        ['WebShell', shells.length, shells.length ? 'ok' : ''],
+        ['隧道', tunnels.length, tunnels.length ? 'ok' : ''],
+        ['得分', Number(score.summary?.points ?? 0), 'warn'],
+      ]) +
+      `<div class="toolbar"><b>网段</b><span class="hint">按 C 段聚合，内网/外网已分列</span></div>` +
+      table([
+        ['C 段', r=>`<code>${esc(r.cidr)}</code>`],
+        ['归属', r=>val(r.scope)],
+        ['资产', r=>val(r.assets)],
+        ['存活', r=>val(r.live)],
+        ['开放端口', r=>val(r.open_ports)],
+        ['ORG', r=>val(r.org)],
+      ], snap.segments || []);
+    return;
+  }
+
+  if (current === 'assets') {
+    v.innerHTML = table([
+      ['IP', r=>`<code>${esc(r.ip)}</code>`],
+      ['主域名', r=>val(r.primary_name)],
+      ['状态', r=>val(r.state)],
+      ['测试', r=>`<span class="pill">${esc(r.test_status||'untested')}</span>`],
+      ['优先级', r=>val(r.priority)],
+      ['端口', r=>(r.ports||[]).map(p=>`${p.port}/${p.service||p.proto||''}`).join(', ') || '-' ],
+      ['指纹', r=>(r.fingerprints||[]).map(f=>[f.vendor,f.product,f.version].filter(Boolean).join(' ')).join('; ') || '-'],
+      ['发现', r=>val(r.discovered_at)],
+    ], assets);
+    return;
+  }
+
+  if (current === 'vulns') {
+    v.innerHTML = table([
+      ['级别', r=>sev(r.severity)],
+      ['状态', r=>`<span class="pill">${esc(r.status)}</span>`],
+      ['标题', r=>esc(r.title)],
+      ['CVE', r=>val(r.cve)],
+      ['目标', r=>`<code>${esc(r.target||'')}</code>`],
+      ['拿到', r=>val(r.gained)],
+    ], vulns);
+    return;
+  }
+
+  if (current === 'creds') {
+    v.innerHTML = table([
+      ['主机', r=>`<code>${esc(r.host)}</code>`],
+      ['账号', r=>val(r.username)],
+      ['口令/密钥', r=>r.secret_value ? `<code>${esc(r.secret_value)}</code>` : '<span class="muted">-</span>'],
+      ['类型', r=>val(r.secret_type)],
+      ['权限', r=>val(r.privilege)],
+      ['来源', r=>val(r.source)],
+    ], creds);
+    return;
+  }
+
+  if (current === 'entries') {
+    v.innerHTML =
+      `<div class="toolbar"><b>WebShell</b></div>` +
+      table([
+        ['URL', r=>`<code>${esc(r.url)}</code>`],
+        ['类型', r=>val(r.shell_type)],
+        ['状态', r=>`<span class="pill ${r.status==='online'?'ok':''}">${esc(r.status)}</span>`],
+        ['权限', r=>val(r.privilege)],
+      ], shells) +
+      `<div class="toolbar" style="margin-top:16px"><b>隧道</b></div>` +
+      table([
+        ['类型', r=>val(r.kind)],
+        ['监听', r=>`<code>${esc(r.listen)}</code>`],
+        ['可达', r=>val(r.reach)],
+        ['入口侧', r=>val(r.entry_kind_label || r.entry_kind)],
+        ['判定', r=>r.legit===true?'<span class="ok">有效突破</span>':r.legit===false?'<span class="bad">仅自建</span>':'<span class="warn">待确认</span>'],
+        ['状态', r=>val(r.status)],
+      ], tunnels);
+    return;
+  }
+
+  if (current === 'chain') {
+    v.innerHTML = table([
+      ['#', r=>val(r.seq)],
+      ['阶段', r=>`<span class="pill">${esc(r.stage_code||r.stage||'')}</span>`],
+      ['动作', r=>esc(r.title)],
+      ['命令', r=>r.tool?`<code>${esc(String(r.tool).slice(0,160))}</code>`:'<span class="muted">-</span>'],
+      ['结果', r=>val(String(r.result||'').slice(0,160))],
+      ['角色', r=>val(r.agent)],
+    ], chain);
+    return;
+  }
+
+  if (current === 'score') {
+    v.innerHTML = cards([
+      ['已得分', Number(score.summary?.points ?? 0), 'warn'],
+      ['得分记录', Number(score.summary?.count ?? 0)],
+      ['带原始请求', Number(score.summary?.withRequests ?? 0)],
+      ['凭据', Number(score.summary?.credentials ?? 0)],
+      ['隧道', Number(score.summary?.tunnels ?? 0)],
+    ]) + table([
+      ['得分点', r=>esc(r.point_name||r.name||r.code||'')],
+      ['档位/分值', r=>`${val(r.points)} ${r.tier?`<span class="hint">(${esc(r.tier)})</span>`:''}`],
+      ['目标', r=>`<code>${esc(r.target||r.asset_ip||'')}</code>`],
+      ['证据', r=>val(String(r.evidence||'').slice(0,120))],
+      ['时间', r=>val(r.recorded_at)],
+    ], score.items || []);
+    return;
+  }
+
+  if (current === 'skills') {
+    if (!envData) { v.innerHTML = '<div class="empty">加载中…</div>'; return; }
+    const rows = envData.skills || [];
+    v.innerHTML = cards([['技能', rows.length], ['工具链', `${envData.real_tools}/${envData.total_tools}`], ['预设', envData.preset]]) +
+      table([
+        ['技能', r=>`<code>${esc(r.name)}</code>`],
+        ['角色', r=>r.role ? `<span class="pill">${esc(r.role)}</span>` : '<span class="muted">-</span>'],
+        ['用途', r=>esc(r.description)],
+        ['何时用', r=>val(r.whenToUse)],
+      ], rows);
+    return;
+  }
+
+  if (current === 'env') {
+    if (!envData) { v.innerHTML = '<div class="empty">加载中…</div>'; return; }
+    const tk = envData.toolkit || [];
+    v.innerHTML =
+      cards([['工具链', `${envData.real_tools}/${envData.total_tools}`], ['FOFA', envData.env?.FOFA_KEY || '(空)', envData.env?.FOFA_KEY ? 'ok' : 'warn'], ['VPS', envData.env?.REDTEAM_VPS_HOST || '(空)', envData.env?.REDTEAM_VPS_HOST ? 'ok' : 'warn'], ['模板目录', envData.nuclei_templates ? '已设置' : '未设置']]) +
+      `<div class="toolbar"><b>工具链</b><span class="hint">stub = 20 字节假程序</span></div>` +
+      table([
+        ['工具', r=>`<code>${esc(r.name)}</code>`],
+        ['状态', r=>r.missing?'<span class="bad">MISSING</span>':r.stub?'<span class="warn">STUB</span>':'<span class="ok">REAL</span>'],
+        ['大小', r=>r.size>=0?`${(r.size/1048576).toFixed(1)} MB`:'-'],
+        ['路径', r=>`<code>${esc(r.path)}</code>`],
+      ], tk) +
+      `<div class="toolbar" style="margin-top:16px"><b>扩展</b></div>` +
+      table([
+        ['ID', r=>`<code>${esc(r.id)}</code>`],
+        ['版本', r=>val(r.version)],
+        ['状态', r=>r.enabled?'<span class="ok">enabled</span>':'<span class="muted">disabled</span>'],
+      ], envData.extensions || []);
+    return;
+  }
+
+  if (current === 'report') {
+    v.innerHTML = snap.reportMarkdown
+      ? `<pre>${esc(snap.reportMarkdown)}</pre>`
+      : '<div class="empty">还没有可生成的报告（先记分/落漏洞）</div>';
+    return;
+  }
+}
+
+async function load(){
+  const eng = el('eng').value;
+  const url = '/api/snapshot' + (eng ? `?engagement=${encodeURIComponent(eng)}` : '');
+  const [res, envRes] = await Promise.all([fetch(url), fetch('/api/env')]);
+  const data = await res.json();
+  try { envData = await envRes.json(); } catch { envData = null; }
+  snap = data.snapshot || null;
+  el('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
+  if (!el('eng').options.length) {
+    el('eng').innerHTML = (data.engagements||[]).map(e=>`<option value="${esc(e.id)}">${esc(e.id)}</option>`).join('');
+    if (data.active) el('eng').value = data.active;
+  }
+  render();
+}
+
+el('refresh').onclick = () => load();
+el('eng').onchange = () => load();
+renderTabs();
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>

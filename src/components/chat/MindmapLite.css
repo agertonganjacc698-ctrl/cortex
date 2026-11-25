@@ -1,0 +1,561 @@
+/* Mind map view switch, disclosure controls, zoom/pan, and outline mode.
+   The diagram's base presentation lives in liquid-glass.css; these rules
+   add wrapping and interactive navigation without changing other rich blocks. */
+
+.mindmap-lite-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mindmap-toolbar-left,
+.mindmap-toolbar-right {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.mindmap-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 1px;
+}
+
+.mindmap-tool-button {
+  appearance: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 6px 8px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mindmap-tool-button:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.mindmap-tool-button:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.mindmap-tool-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+.mindmap-zoom-readout {
+  min-width: 42px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: #475569;
+}
+
+.mindmap-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.mindmap-view-button {
+  appearance: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.mindmap-view-button[aria-pressed='true'] {
+  background: #ffffff;
+  color: #18253d;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.14);
+}
+
+.mindmap-view-button:hover:not(:disabled) {
+  color: #0f172a;
+}
+
+.mindmap-view-button:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.mindmap-view-button:focus-visible,
+.mindmap-disclosure:focus-visible,
+.mindmap-outline-disclosure:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+.mindmap-lite-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+/* Stable wrapping for labels in both views. The global diagram rules used
+   nowrap + ellipsis, which hides text in a narrow workbench panel. */
+.mindmap-lite .mindmap-node {
+  align-items: flex-start;
+  max-width: 250px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.mindmap-node-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mindmap-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mindmap-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mindmap-outline-item {
+  margin: 0;
+}
+
+.mindmap-outline-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.mindmap-outline-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.68rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mindmap-outline-disclosure:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.mindmap-outline-spacer {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+}
+
+.mindmap-outline-label {
+  min-width: 0;
+  padding: 1px 0;
+  color: #334155;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mindmap-outline-label.depth-0 {
+  color: #18253d;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.mindmap-outline-label.depth-1 {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.mindmap-outline-label.depth-2 {
+  color: #475569;
+}
+
+.mindmap-outline-children {
+  margin-left: 2px;
+  padding-left: 10px;
+  border-left: 1px solid #e5e7eb;
+}
+
+/* The browser's [hidden] rule can lose to the flex display on children. */
+.mindmap-lite [hidden] {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Connected map
+   liquid-glass.css still owns the card surface of .mindmap-lite; these rules
+   only replace the old indentation tree with the bounded SVG canvas. No
+   other rich block shares these class names.
+   ----------------------------------------------------------------------- */
+
+.mindmap-lite-map {
+  /* The inner viewport is the only scroll owner, so a wide canvas never
+     creates a second horizontal scrollbar on the card itself. */
+  overflow: hidden;
+}
+
+.mindmap-center-button {
+  appearance: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.mindmap-center-button:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.mindmap-center-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+.mindmap-diagram-viewport {
+  position: relative;
+  width: 100%;
+  max-height: 82vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: grab;
+  border-radius: 12px;
+  background-color: #ffffff;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.mindmap-diagram-viewport[data-dragging='true'] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.mindmap-diagram-viewport:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.mindmap-diagram-stage {
+  position: relative;
+  margin: 0 auto;
+}
+
+.mindmap-diagram-canvas {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mindmap-edge-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mindmap-edge {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  transition: stroke 160ms ease, stroke-width 160ms ease;
+}
+
+.mindmap-edge[data-depth='1'] {
+  stroke-width: 1.5;
+  stroke: #cbd5e1;
+}
+
+.mindmap-edge.is-highlighted {
+  stroke-width: 2;
+  stroke: #3b82f6;
+}
+
+.mindmap-map-node {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--mindmap-fold-gap, 6px);
+  margin: 0;
+  padding: var(--mindmap-padding-y, 6px) var(--mindmap-padding-x, 10px);
+  border: 1px solid #e1ecff;
+  border-radius: 8px;
+  background: #f4f8ff;
+  color: #334155;
+  font-family: inherit;
+  font-size: var(--mindmap-font-size, 13px);
+  font-weight: 500;
+  line-height: var(--mindmap-line-height, 18px);
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.mindmap-map-node:hover,
+.mindmap-map-node.is-highlighted {
+  border-color: #93c5fd;
+  background: #e8f2ff;
+  box-shadow: 0 1px 4px rgb(37 99 235 / 0.1);
+}
+
+.mindmap-map-node[data-depth='0'] {
+  border: 1px solid #93c5fd;
+  border-radius: 10px;
+  background: #dbeafe;
+  color: #1e40af;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgb(37 99 235 / 0.12);
+}
+
+.mindmap-map-node[data-depth='0']:hover,
+.mindmap-map-node[data-depth='0'].is-highlighted {
+  border-color: #60a5fa;
+  background: #cfe4ff;
+}
+
+.mindmap-map-node[data-depth='1'] {
+  border: 1px solid #d0e3ff;
+  border-radius: 9px;
+  background: #eaf3ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.mindmap-map-node[data-depth='1']:hover,
+.mindmap-map-node[data-depth='1'].is-highlighted {
+  border-color: #93c5fd;
+  background: #dfeeff;
+}
+
+.mindmap-map-node[data-depth='0'] .mindmap-map-label {
+  text-align: center;
+}
+
+.mindmap-map-node[data-side='left'] .mindmap-map-label {
+  text-align: right;
+}
+
+.mindmap-map-node[data-side='right'] .mindmap-map-label {
+  text-align: left;
+}
+
+.mindmap-map-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: text;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mindmap-map-node .mindmap-disclosure {
+  flex: 0 0 auto;
+  min-width: var(--mindmap-fold-size, 22px);
+  height: var(--mindmap-fold-size, 22px);
+  width: auto;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 0.65rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 1px rgb(15 23 42 / 0.04);
+}
+
+.mindmap-map-node .mindmap-disclosure[data-has-count='true'] {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.mindmap-map-node .mindmap-disclosure:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.mindmap-map-node[data-depth='0'] .mindmap-disclosure {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  box-shadow: none;
+}
+
+.mindmap-map-node[data-depth='0'] .mindmap-disclosure:hover {
+  border-color: #60a5fa;
+  background: #ffffff;
+  color: #1e40af;
+}
+
+/* Fullscreen modal overlay for large mind maps */
+.mindmap-fullscreen-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(15 23 42 / 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.mindmap-fullscreen-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1240px, 94vw);
+  height: min(840px, 88vh);
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.22);
+}
+
+.mindmap-fullscreen-viewport {
+  flex: 1 1 auto;
+  max-height: none;
+  height: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Plain reading view
+   Used when a reply is prose: the same labels, but ordinary semantic list
+   markup with no map surface, view switch, badges, or diagram controls.
+   ----------------------------------------------------------------------- */
+
+.mindmap-plain {
+  margin: 8px 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1.7;
+}
+
+.mindmap-plain-list {
+  margin: 0.28em 0 0;
+  padding-left: 1.15em;
+  list-style: disc;
+}
+
+.mindmap-plain-roots {
+  margin: 0;
+}
+
+.mindmap-plain-item {
+  margin: 0.12em 0;
+}
+
+.mindmap-plain-label {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mindmap-plain-label.depth-0 {
+  color: #18253d;
+  font-weight: 600;
+}
+
+.mindmap-plain-fallback pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 700px) {
+  .mindmap-lite-toolbar {
+    justify-content: flex-start;
+  }
+  .mindmap-lite .mindmap-node {
+    max-width: 100%;
+  }
+  .mindmap-outline-children {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+}

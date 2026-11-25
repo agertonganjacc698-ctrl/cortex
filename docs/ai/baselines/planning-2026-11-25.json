@@ -1,0 +1,357 @@
+{
+  "id": "planning-2026-11-25",
+  "date": "2026-11-25",
+  "timezone": "Asia/Shanghai",
+  "kind": "selected_file_fingerprints",
+  "restorable_snapshot": false,
+  "atomic_snapshot": false,
+  "scope": "Selected planning inputs only. This is not a complete build manifest, source archive, or runtime acceptance result. Git status includes planning document changes and is metadata only.",
+  "root": "/Users/zy/Desktop/cortex",
+  "branch": "main",
+  "head": "21ce966ba2b31f7fe1d2a628a652d349ae84e7fc",
+  "git_status_sha256": "0ea96a99691c2d5b564478b56cffa3d6da7ae30bcdd94a333c47716a79b03382",
+  "files": [
+    {
+      "path": "package.json",
+      "sha256": "c96b1f84e39fffbaa55d0b31079cde3234fa2dea30c48c2bd75c14082f3d29d4",
+      "size": 1424,
+      "present": true
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "sha256": "0bd1068b1df656ec8979bf7d33b7d4eedddacf71213ae89a0c4a6dcc7f9f04f7",
+      "size": 120683,
+      "present": true
+    },
+    {
+      "path": "src-tauri/Cargo.toml",
+      "sha256": "cb872d8024e8b60ecc95419d904391d670ffeba6a2060a10d98582495d16d766",
+      "size": 575,
+      "present": true
+    },
+    {
+      "path": "src-tauri/Cargo.lock",
+      "sha256": "93d85c57d931eb85a740a5d4860b38e8d16b03213b60892f17647c7af2c38cf1",
+      "size": 126549,
+      "present": true
+    },
+    {
+      "path": "src-tauri/tauri.conf.json",
+      "sha256": "387b78e53af5b43eef8f9ef25a82a49ae9b68c88a4da1383ad2cee1457367e44",
+      "size": 1305,
+      "present": true
+    },
+    {
+      "path": "src-tauri/src/lib.rs",
+      "sha256": "b483873403ebdd3eb6a45c518af49d6271fe956b401ad8772849961c6b5f0ffe",
+      "size": 7514,
+      "present": true
+    },
+    {
+      "path": "server/cortex-core.mjs",
+      "sha256": "5d67fef51b1dda5065709e4670c2e0480f4c2f9b573d8123f13a85f4526584e4",
+      "size": 671368,
+      "present": true
+    },
+    {
+      "path": "server/run-store.mjs",
+      "sha256": "6a417d6f4c24b980d9bdd57a49ce0ef209b13dd41d106528bb8ebb931e35a7b8",
+      "size": 42334,
+      "present": true
+    },
+    {
+      "path": "server/run-executor.mjs",
+      "sha256": "3587528bb01ea1beb1357c7cfa2af28d728c324b4a2a686018eeb8826652cd21",
+      "size": 72938,
+      "present": true
+    },
+    {
+      "path": "server/run-verifier.mjs",
+      "sha256": "55da7126c9d2b6b41a424ce72afbfc7c4af1f1c10e637fbc7c0aac99d0c4ac5a",
+      "size": 41546,
+      "present": true
+    },
+    {
+      "path": "server/run-events.mjs",
+      "sha256": "468286e5159b0e2a2121b77eb71b97da2ae81b6196b57365b3799f2097df4ee9",
+      "size": 3744,
+      "present": true
+    },
+    {
+      "path": "server/profiles.mjs",
+      "sha256": "a94bbdf003f4313503e43cdddf1f5b2d749a7851ec1f0103bd236a6f7b5d5ba5",
+      "size": 37067,
+      "present": true
+    },
+    {
+      "path": "server/profile-capabilities.mjs",
+      "sha256": "201893d81e3be12ec0be173c4eabbb54bb1df12f5756c7d432ce67f7e9af0caf",
+      "size": 21635,
+      "present": true
+    },
+    {
+      "path": "server/profile-handoff.mjs",
+      "sha256": "a16a7ff0c2816a5944fe3f3438a3ed519a827ba6f354e2664d707d51269da292",
+      "size": 52832,
+      "present": true
+    },
+    {
+      "path": "server/profile-duty-admission.mjs",
+      "sha256": "03cbf680e53257313a91a939154443ac86a3e0d712b58e2b275216de47250b4f",
+      "size": 41135,
+      "present": true
+    },
+    {
+      "path": "server/subagent-store.mjs",
+      "sha256": "419c957a74005f740523704c894911bf00fc187bbb287db8daf26ae91ce69679",
+      "size": 12288,
+      "present": true
+    },
+    {
+      "path": "server/staged-workflow.mjs",
+      "sha256": "dbd602b3e1eee2a7518729cb96330da1878646802fc49d6b40f3c0025f6c63d7",
+      "size": 62223,
+      "present": true
+    },
+    {
+      "path": "server/room-staged-workflows.mjs",
+      "sha256": "83234e1c0c907eb84685156f6510e431bd3dd4ff5b763158afe546fb8e529dce",
+      "size": 38209,
+      "present": true
+    },
+    {
+      "path": "server/room-tasks.mjs",
+      "sha256": "742b6339da3fffd7793cadb6be0a356cfb3ab7cae5f35b9aee06f1dcb6e2e6b3",
+      "size": 7662,
+      "present": true
+    },
+    {
+      "path": "server/unified-task-view.mjs",
+      "sha256": "af35cfe80040e5b061fe98a9b7948def9accc92a4b4140a6b6771a860fe56a37",
+      "size": 45662,
+      "present": true
+    },
+    {
+      "path": "server/bots.mjs",
+      "sha256": "edd2be2c46ef3863b795e22075bc7a231f502b993f5eaa700823a0edefba4bbf",
+      "size": 45729,
+      "present": true
+    },
+    {
+      "path": "server/bot-rooms.mjs",
+      "sha256": "4a368a8bc508d6e8bd02e8bdbe9387354166d87833bfdb512d65f3646ce982b4",
+      "size": 47786,
+      "present": true
+    },
+    {
+      "path": "server/bot-admission-guard.mjs",
+      "sha256": "85eed07c64b97a5d0aa15302e4b682683d4c8ee7cf5d7193fbf5a4f82effdfca",
+      "size": 17949,
+      "present": true
+    },
+    {
+      "path": "server/bot-external-turns.mjs",
+      "sha256": "f0ba6333c4c29fa9da4cb98af345a026ad5a952b50b2345e3d246df7eed19f6d",
+      "size": 2324,
+      "present": true
+    },
+    {
+      "path": "server/desktop-core-manager.mjs",
+      "sha256": "05d3ca8a48284e57dba613fc382795e57b4f3489ba7624f47fe3730a4e51b118",
+      "size": 10918,
+      "present": true
+    },
+    {
+      "path": "server/desktop-core-build.mjs",
+      "sha256": "84d94956a65ff9772857b70db3b26db6dd58853ca7d13cba54b2345a7b442670",
+      "size": 1283,
+      "present": true
+    },
+    {
+      "path": "server/learn.mjs",
+      "sha256": "8641602bac9d192155c829ff7baa6776e0dc41beab20265af5e475827b05aba0",
+      "size": 18144,
+      "present": true
+    },
+    {
+      "path": "server/skill-curator.mjs",
+      "sha256": "3ec4788fe34ff0426381edf1816877d832f3cd45394a02c102c004f1f2be3d91",
+      "size": 17545,
+      "present": true
+    },
+    {
+      "path": "server/memory-autodream.mjs",
+      "sha256": "4da617996f72a27126a0434110ba43bba2847d9f9a15c22df0e4779a4a38be25",
+      "size": 11317,
+      "present": true
+    },
+    {
+      "path": "server/memory-store.mjs",
+      "sha256": "e6287ce30044817302ac301e8af379e5aa6955b86bab1ff2f3f0a6c39e36a921",
+      "size": 42801,
+      "present": true
+    },
+    {
+      "path": "server/security-policy.mjs",
+      "sha256": "266e2541279262d50df308ce57dae1b154ac2bfae0f469621ffe430ddc8eef72",
+      "size": 68308,
+      "present": true
+    },
+    {
+      "path": "server/workbench-capabilities.mjs",
+      "sha256": "20f1133d002025832e257a84907bab5c866b2e420f1214591b9f09c64f6f606a",
+      "size": 29287,
+      "present": true
+    },
+    {
+      "path": "server/extensions/cortex-subagent.js",
+      "sha256": "a35a32a2d54c5cb95ebcb7556a0b52cb40cc82739cea453f0fa1985f0c991323",
+      "size": 97851,
+      "present": true
+    },
+    {
+      "path": "server/extensions/cortex-security.js",
+      "sha256": "d81a29bdc00378d6ee2fd96073c68b405ef0a3e20dc412715682f74d61fbd2dc",
+      "size": 14930,
+      "present": true
+    },
+    {
+      "path": "src/lib/cortexEngine.ts",
+      "sha256": "644cc53816542ccbedd77b9189b6d62920b7c0ce92534c92081430fe16ceb34c",
+      "size": 60897,
+      "present": true
+    },
+    {
+      "path": "src/lib/goalEventStream.ts",
+      "sha256": "7d137dad61ea9b48a28a72d61667321c601b22665e4b14157ddd41b0987f823f",
+      "size": 25543,
+      "present": true
+    },
+    {
+      "path": "src/lib/desktopCore.ts",
+      "sha256": "351c05b40c2973ba2b4c8028cb024a5ae45892276f1db8e064f89c63d510d242",
+      "size": 1373,
+      "present": true
+    },
+    {
+      "path": "src/lib/bots.ts",
+      "sha256": "446b2ce4c3573455ffa69ef21418a8fcdeddfb952951e04caa19bacfce6819aa",
+      "size": 27579,
+      "present": true
+    },
+    {
+      "path": "src/components/chat/RunPanel.tsx",
+      "sha256": "3e15c05e1e809e90e1b852e45d9880175151df84c218fe3c6cbbedd24c28b3ee",
+      "size": 152025,
+      "present": true
+    },
+    {
+      "path": "src/components/chat/GoalReview.tsx",
+      "sha256": "fc2e171c256d605543564dbe5a3913d4750d8b06159f05732e39ef16ea923b82",
+      "size": 2901,
+      "present": true
+    },
+    {
+      "path": "src/components/chat/GoalStatusStrip.tsx",
+      "sha256": "8ce4cd30945b10728d43f3c996f675edda7cf04393fc1508d222a04915304c0f",
+      "size": 24380,
+      "present": true
+    },
+    {
+      "path": "src/components/chat/FloatingInput.tsx",
+      "sha256": "775a62ce4c0b703fd8abc6b99f18fd8970823900605b0a813cab1be34eaeb251",
+      "size": 145098,
+      "present": true
+    },
+    {
+      "path": "src/components/bots/BotsPage.tsx",
+      "sha256": "33a5a580842437302199c3b7fc3e71e1c96685eefaeb4cbfc00a1019c9bf5243",
+      "size": 7353,
+      "present": true
+    },
+    {
+      "path": "src/components/bots/RoomTasksPanel.tsx",
+      "sha256": "ffb2cae440223f7f58f93142687d4646ee298674d9ec43a5314c92cc5d5b7c95",
+      "size": 15528,
+      "present": true
+    },
+    {
+      "path": "scripts/verify-core.mjs",
+      "sha256": "22042ba4642dfbfae2a304d34d52d05d740402ef6069d96fe039aa8a913dd3ac",
+      "size": 3978,
+      "present": true
+    },
+    {
+      "path": "scripts/runtime-deps-hook.mjs",
+      "sha256": "390797f7eea2dc219b5b74f81db03d4115ba2169dfad79c2d8a9b9558ab1456f",
+      "size": 1612,
+      "present": true
+    },
+    {
+      "path": "scripts/build-pi-runtime.mjs",
+      "sha256": "9a01a24603d3563931907e6e4f2b4b3f4f98f4e97444e707d2538b65057dbb34",
+      "size": 39018,
+      "present": true
+    },
+    {
+      "path": "scripts/prepare-app-resources.mjs",
+      "sha256": "44443c25ffc2d275a7ec4989ee1ca37606b994a2c69f2877edb59dac6818a9a9",
+      "size": 51503,
+      "present": true
+    },
+    {
+      "path": "scripts/pi-runtime/lock.json",
+      "sha256": "1cbe2fcaeca0283e23e00e27e6512970f24a3406cbd6003859d1370b128e7c8e",
+      "size": 631,
+      "present": true
+    },
+    {
+      "path": "scripts/pi-runtime/context-lock.json",
+      "sha256": "d718ef374f0f89ec4c75f4b5e94d6b8adfea8ea4f9e4df890de2f4113edcd9c9",
+      "size": 792,
+      "present": true
+    },
+    {
+      "path": "scripts/test-goal-system.mjs",
+      "sha256": "410a655d6ecd8717055ee44e269136b96335b1390e2dbeed4e2541019b807b5b",
+      "size": 14656,
+      "present": true
+    },
+    {
+      "path": "scripts/test-goal-chat-review-api.mjs",
+      "sha256": "641e09c7c6802a007e52ff138f3b93c182b7c336e1a8e5fe6c06f0cb3282089c",
+      "size": 3054,
+      "present": true
+    },
+    {
+      "path": "scripts/test-goal-run-duty-delegation.mjs",
+      "sha256": "9f326edde50a3f5dae196a94776ba1ecb34dac2f348a94c0a14297be040a6d84",
+      "size": 47552,
+      "present": true
+    },
+    {
+      "path": "scripts/test-bot-admission-security-review.mjs",
+      "sha256": "7d576dae0277f446c106f220b3fa3518f6d5dc0c778b7888ca7c7a3bf7d816b9",
+      "size": 12048,
+      "present": true
+    },
+    {
+      "path": "scripts/test-memory-skill-evolution.mjs",
+      "sha256": "9d01e709007502736451551da386d96a3660d43767c81d104d73ff40f838e376",
+      "size": 5996,
+      "present": true
+    },
+    {
+      "path": "runtime/packages/coding-agent/src/core/agent-session.ts",
+      "sha256": "da8def16db3b5f9cb5c9efcb6b85e345ab1f0db9011a9f95b1b68033a6171b1f",
+      "size": 178601,
+      "present": true
+    },
+    {
+      "path": "runtime/packages/coding-agent/dist/bundle/rpc-entry.js",
+      "sha256": "6c41a78e3495c795a11bcb9d6bc9af2f4fa3c2597360d80de5f8bca4a951f60f",
+      "size": 1118,
+      "present": true
+    }
+  ]
+}

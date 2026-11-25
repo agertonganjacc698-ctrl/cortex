@@ -1,0 +1,16 @@
+--- a/packages/coding-agent/src/core/extensions/loader.ts
++++ b/packages/coding-agent/src/core/extensions/loader.ts
+@@ -363,11 +363,12 @@
+ 				name: string,
+ 				options: { description?: string; type?: "boolean" | "string"; default?: boolean | string },
+ 			): void {
++				// registerFlag validates legacy settings defaults at runtime before storing them.
+ 				api.registerFlag(name, {
+ 					description: options.description,
+ 					type: options.type ?? "string",
+ 					...(options.default === undefined ? {} : { default: options.default }),
+-				});
++				} as Parameters<ExtensionAPI["registerFlag"]>[1]);
+ 			},
+ 			get(name: string): boolean | string | undefined {
+ 				return api.getFlag(name);

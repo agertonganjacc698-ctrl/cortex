@@ -1,21 +1,30 @@
 {
   "name": "cortex",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.48",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "core:server": "node server/cortex-core.mjs"
+    "core:server": "node server/cortex-core.mjs",
+    "verify:core": "node scripts/verify-core.mjs",
+    "test:runs": "node --test scripts/test-run-engine.mjs",
+    "test:e2e-runs": "node scripts/e2e-run-engine.mjs",
+    "parity:apply": "node scripts/engine-parity.mjs",
+    "parity:status": "node scripts/engine-parity.mjs --status",
+    "parity:verify": "node scripts/verify-parity.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-shell": "^2.0.0",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
     "clsx": "^2.1.1",
     "framer-motion": "^12.4.7",
     "lucide-react": "^1.16.0",
+    "mermaid": "^12.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.0.0",
@@ -36,5 +45,9 @@
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
+  },
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": "26.x"
   }
 }

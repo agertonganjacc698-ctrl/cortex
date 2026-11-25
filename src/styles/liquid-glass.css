@@ -16,45 +16,64 @@ html, body, #root {
   padding: 0;
 }
 
+/* Bundle the icon font locally: the packaged app must not depend on
+   fonts.googleapis.com (offline / blocked networks show raw ligature text). */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('/fonts/material-symbols-outlined.woff2') format('woff2');
+}
+
 .material-symbols-outlined {
   font-family: 'Material Symbols Outlined';
   font-weight: normal;
   font-style: normal;
-  font-size: 20px;
   line-height: 1;
   letter-spacing: normal;
   text-transform: none;
-  display: inline-block;
   white-space: nowrap;
   word-wrap: normal;
   direction: ltr;
+  display: inline-block;
+  vertical-align: middle;
+  font-feature-settings: 'liga';
   -webkit-font-feature-settings: 'liga';
   -webkit-font-smoothing: antialiased;
 }
 
-/* Liquid Glass Tokens */
+/* Keep any rotating icon glyph centered on a square box so rotation never wobbles */
+.material-symbols-outlined.animate-spin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  transform-origin: 50% 50%;
+}
+
+/* Liquid Glass Tokens (WKWebView-safe blur radii to avoid CoreAnimation tile artifacts & lag) */
 .liquid-glass {
-  background: rgba(255, 255, 255, 0.45);
-  backdrop-filter: blur(48px) saturate(190%);
-  -webkit-backdrop-filter: blur(48px) saturate(190%);
-  border: 0.8px solid rgba(255, 255, 255, 0.7);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.06), inset 0 1.5px 0.5px rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 0.8px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .liquid-glass-extreme {
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(64px) saturate(200%);
-  -webkit-backdrop-filter: blur(64px) saturate(200%);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 40px 90px rgba(15, 23, 42, 0.12), 0 12px 32px rgba(15, 23, 42, 0.05), inset 0 2px 1px rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 32px 72px rgba(15, 23, 42, 0.14), 0 10px 28px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
 .liquid-glass-subtle {
-  background: rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  border: 0.5px solid rgba(255, 255, 255, 0.5);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.02), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 0.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.02), inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 .liquid-toggle {
@@ -74,9 +93,17 @@ html, body, #root {
   width: 20px;
   height: 20px;
   background: white;
-  border-radius: 50%;
+  border-radius: 9999px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 1);
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), width 0.15s ease-out;
+}
+
+.liquid-toggle:active .liquid-toggle-knob {
+  width: 24px;
+}
+
+.toggle-active:active .liquid-toggle-knob {
+  transform: translateX(16px);
 }
 
 .toggle-active {
@@ -98,6 +125,25 @@ html, body, #root {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Slim, unobtrusive horizontal scrollbar for Kanban board on narrow viewports / 8-column view */
+.kanban-board-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+.kanban-board-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+.kanban-board-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kanban-board-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+.kanban-board-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
 }
 
 /* Tauri window drag region */
@@ -170,105 +216,120 @@ html, body, #root {
   --ease-ios-snap: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
-/* Interactive Spring Feedback on Touch & Click */
+/* Interactive Spring Feedback on Touch & Click (damped curve, no subpixel hover edge-flicker) */
 .ios-spring-press {
-  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
-              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-              background-color 0.18s ease;
-  will-change: transform;
-}
-
-.ios-spring-press:hover {
-  transform: translateY(-0.5px) scale(1.02);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.15s ease,
+              color 0.15s ease;
 }
 
 .ios-spring-press:active {
-  transform: translateY(1px) scale(0.93);
-  transition-duration: 0.08s;
-}
-
-.ios-spring-press-subtle {
-  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
-              opacity 0.18s ease,
-              background-color 0.18s ease;
-  will-change: transform;
-}
-
-.ios-spring-press-subtle:active {
   transform: scale(0.95);
   transition-duration: 0.08s;
 }
 
+.ios-spring-press-subtle {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.15s ease,
+              background-color 0.15s ease,
+              color 0.15s ease;
+}
+
+.ios-spring-press-subtle:active {
+  transform: scale(0.97);
+  transition-duration: 0.08s;
+}
+
 .ios-spring-button {
-  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
-              box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-              background-color 0.18s ease,
-              border-color 0.18s ease;
-  will-change: transform;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.15s ease,
+              border-color 0.15s ease;
 }
 
 .ios-spring-button:hover {
-  transform: translateY(-1px) scale(1.015);
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.1);
 }
 
 .ios-spring-button:active {
-  transform: translateY(0.5px) scale(0.95);
+  transform: scale(0.975);
   transition-duration: 0.08s;
 }
 
 .ios-spring-card {
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
-              box-shadow 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.2s ease,
-              background-color 0.2s ease;
-  will-change: transform;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.16s ease,
+              background-color 0.16s ease;
 }
 
 .ios-spring-card:hover {
-  transform: translateY(-1.5px) scale(1.008);
+  transform: translateY(-1px);
 }
 
 .ios-spring-card:active {
-  transform: translateY(0.5px) scale(0.98);
-  transition-duration: 0.1s;
+  transform: scale(0.985);
+  transition-duration: 0.08s;
 }
 
-/* iOS Spring Pop-in Animation for Popovers */
+/* Authentic iOS Smooth Deceleration Animation for Popovers & Menus (composes with Tailwind --tw-translate-*) */
 @keyframes iosSpringPopIn {
   0% {
     opacity: 0;
-    transform: scale(0.88) translateY(10px);
-  }
-  65% {
-    opacity: 1;
-    transform: scale(1.025) translateY(-2px);
+    transform: translate3d(
+        var(--tw-translate-x, 0px),
+        calc(var(--tw-translate-y, 0px) + 2px),
+        0
+      )
+      scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(
+        var(--tw-translate-x, 0px),
+        var(--tw-translate-y, 0px),
+        0
+      )
+      scale(1);
   }
 }
 
 .ios-spring-pop {
-  animation: iosSpringPopIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-  transform-origin: top right;
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-.ios-spring-pop-bottom {
-  animation: iosSpringPopIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+.ios-spring-pop-bottom,
+.ios-spring-pop-br {
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   transform-origin: bottom right;
 }
 
-/* iOS Modal Spring Animation */
+.ios-spring-pop-bl {
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: bottom left;
+}
+
+.ios-spring-pop-tl {
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: top left;
+}
+
+.ios-spring-pop-tr {
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: top right;
+}
+
+.ios-spring-pop-top {
+  animation: iosSpringPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transform-origin: top center;
+}
+
+/* iOS Modal Animation (Full Dialogs / Lightboxes - Zero Jitter) */
 @keyframes iosModalSpringIn {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(16px);
-  }
-  68% {
-    opacity: 1;
-    transform: scale(1.018) translateY(-3px);
+    transform: scale(0.97) translateY(6px);
   }
   100% {
     opacity: 1;
@@ -277,32 +338,209 @@ html, body, #root {
 }
 
 .ios-modal-spring {
-  animation: iosModalSpringIn 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: iosModalSpringIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-/* iOS Message Bubble Spring Pop */
-@keyframes iosMessageBubbleSpring {
+/* Smooth disclosure reveal for expandable process drawers, thinking blocks & code panels */
+@keyframes cortexRevealIn {
   0% {
     opacity: 0;
-    transform: scale(0.94) translateY(14px);
-  }
-  68% {
-    opacity: 1;
-    transform: scale(1.012) translateY(-1.5px);
+    transform: translateY(-2px);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translateY(0);
+  }
+}
+
+.cortex-reveal {
+  animation: cortexRevealIn 0.15s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Tailwind v3 polyfill utilities for animate-in / shadow-xs / backdrop-blur-xs used across modals & popovers */
+@layer utilities {
+  .shadow-2xs {
+    box-shadow: 0 1px 1px 0 rgb(15 23 42 / 0.04);
+  }
+  .shadow-xs {
+    box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.06);
+  }
+  .backdrop-blur-xs {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .duration-250 {
+    transition-duration: 250ms;
+    animation-duration: 250ms;
+  }
+}
+
+@keyframes cortexAnimateIn {
+  from {
+    opacity: var(--cortex-enter-opacity, 1);
+    transform: translate3d(
+        calc(var(--tw-translate-x, 0px) + var(--cortex-enter-tx, 0px)),
+        calc(var(--tw-translate-y, 0px) + var(--cortex-enter-ty, 0px)),
+        0
+      )
+      scale(var(--cortex-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(
+        var(--tw-translate-x, 0px),
+        var(--tw-translate-y, 0px),
+        0
+      )
+      scale(1);
+  }
+}
+
+.animate-in {
+  animation-name: cortexAnimateIn;
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: backwards;
+}
+.animate-in.duration-150 { animation-duration: 150ms; }
+.animate-in.duration-200 { animation-duration: 200ms; }
+.animate-in.duration-250 { animation-duration: 250ms; }
+.animate-in.duration-300 { animation-duration: 300ms; }
+.fade-in { --cortex-enter-opacity: 0; }
+.zoom-in-95 { --cortex-enter-scale: 0.96; }
+.zoom-in-75 { --cortex-enter-scale: 0.88; }
+.slide-in-from-bottom-1 { --cortex-enter-ty: 6px; }
+.slide-in-from-left-1 { --cortex-enter-tx: -6px; }
+.slide-in-from-right { --cortex-enter-tx: 28px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .cortex-reveal,
+  .ios-spring-pop,
+  .ios-spring-pop-bottom,
+  .ios-spring-pop-br,
+  .ios-spring-pop-bl,
+  .ios-spring-pop-tl,
+  .ios-spring-pop-tr,
+  .ios-spring-pop-top,
+  .ios-modal-spring,
+  .ios-pill-bounce,
+  .ios-message-spring {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .ios-spring-press,
+  .ios-spring-press-subtle,
+  .ios-spring-button,
+  .ios-spring-card,
+  .settings-nav-item,
+  .settings-nav-icon {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   Settings Modal & Sidebar (Compositor-safe, zero WKWebView blur jank)
+   ========================================================================== */
+
+.settings-modal-shell {
+  isolation: isolate;
+  box-shadow: 0 32px 72px rgba(15, 23, 42, 0.14),
+              0 10px 28px rgba(15, 23, 42, 0.06),
+              inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Modal overlay already blurs the workspace; keep the modal surface clean and
+   blur-free so WKWebView never re-rasterizes nested Gaussian blurs or clips tiles. */
+.settings-modal-glass-bg {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+/* Cards inside the Settings modal avoid nested Gaussian blur passes */
+.settings-modal-shell .liquid-glass {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04),
+              inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.settings-nav-scroll {
+  overscroll-behavior-y: contain;
+}
+
+.settings-active-pill-animated {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-active-pill-animated {
+    transition: none !important;
+  }
+}
+
+.settings-nav-item {
+  transition: color 150ms ease,
+              background-color 150ms ease;
+}
+
+.settings-nav-icon {
+  transition: color 150ms ease;
+}
+
+.settings-nav-icon-active {
+  color: #2563eb;
+}
+
+@keyframes settingsTabRevealIos {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.settings-modal-shell .cortex-reveal {
+  animation: settingsTabRevealIos 0.16s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* iOS Pill Subtle Press Pulse on State Change (No Jitter) */
+@keyframes iosPillSpringPulse {
+  0% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ios-pill-bounce {
+  animation: iosPillSpringPulse 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* iOS Message Bubble Spring Pop (No Jitter) */
+@keyframes iosMessageBubbleSpring {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
 .ios-message-spring {
-  animation: iosMessageBubbleSpring 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: iosMessageBubbleSpring 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 /* Global "liquid glass" switch from settings: disable blur without changing layout. */
 [data-liquid-glass="off"] .liquid-glass,
-[data-liquid-glass="off"] .liquid-glass-extreme {
+[data-liquid-glass="off"] .liquid-glass-extreme,
+[data-liquid-glass="off"] .settings-modal-glass-bg {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background-color: rgba(255, 255, 255, 0.92) !important;
@@ -314,3 +552,736 @@ html, body, #root {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+
+
+/* ---- Assistant answer typography (scoped) -------------------------------- */
+.cortex-chat-scroll {
+  scroll-padding-bottom: 11rem;
+}
+
+.cortex-answer {
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  color: #1e293b;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.cortex-answer > :first-child { margin-top: 0; }
+.cortex-answer > :last-child { margin-bottom: 0; }
+.cortex-answer p { margin: 0.78em 0; }
+.cortex-answer h1,
+.cortex-answer h2,
+.cortex-answer h3,
+.cortex-answer h4 {
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 1rem;
+}
+.cortex-answer h1 {
+  font-size: 1.38rem;
+  margin: 1.5em 0 0.6em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid #e2e8f0;
+}
+.cortex-answer h2 { font-size: 1.2rem; margin: 1.45em 0 0.55em; }
+.cortex-answer h3 { font-size: 1.04rem; font-weight: 650; margin: 1.25em 0 0.45em; }
+.cortex-answer h4 { font-size: 0.94rem; font-weight: 650; margin: 1.05em 0 0.35em; }
+.cortex-answer ul,
+.cortex-answer ol { margin: 0.72em 0; padding-left: 1.4em; }
+.cortex-answer li { margin: 0.38em 0; padding-left: 0.15em; }
+.cortex-answer li > p { margin: 0.25em 0; }
+.cortex-answer strong { color: #0f172a; font-weight: 650; }
+.cortex-answer a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: #93c5fd;
+}
+.cortex-answer a:hover { text-decoration-color: #2563eb; }
+.cortex-answer blockquote {
+  margin: 0.95em 0;
+  padding: 0.6em 0.95em;
+  border-left: 3px solid #cbd5e1;
+  border-radius: 0 10px 10px 0;
+  background: #f8fafc;
+  color: #475569;
+}
+.cortex-answer hr { margin: 1.5em 0; border-color: #e2e8f0; }
+.cortex-answer img { max-width: 100%; height: auto; border-radius: 10px; }
+/* Clean horizontal-divider table style (airy, no vertical grid clutter). */
+.cortex-answer .cortex-table-wrap {
+  margin: 1.1em 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.cortex-answer .cortex-table-wrap table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.cortex-answer .cortex-table-wrap th,
+.cortex-answer .cortex-table-wrap td {
+  padding: 0.78em 0.9em;
+  border-bottom: 1px solid #f1f5f9;
+  border-right: 0;
+  text-align: left;
+  vertical-align: middle;
+}
+.cortex-answer .cortex-table-wrap th:first-child,
+.cortex-answer .cortex-table-wrap td:first-child { padding-left: 0.2em; }
+.cortex-answer .cortex-table-wrap th:last-child,
+.cortex-answer .cortex-table-wrap td:last-child { padding-right: 0.2em; }
+.cortex-answer .cortex-table-wrap tr:last-child td { border-bottom: 0; }
+.cortex-answer .cortex-table-wrap th {
+  background: transparent;
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.cortex-answer .cortex-table-wrap td { color: #334155; }
+.cortex-answer .cortex-table-wrap tbody tr:hover { background: rgba(248, 250, 252, 0.75); }
+.cortex-answer pre { margin: 0; white-space: pre; tab-size: 2; }
+
+/* Soft-blue Mermaid diagram polish matching Image 1 reference. */
+.cortex-mermaid-card {
+  background-image: radial-gradient(#e2e8f0 0.85px, transparent 0.85px);
+  background-size: 18px 18px;
+}
+.cortex-mermaid-card svg .node {
+  transition: filter 160ms ease;
+}
+.cortex-mermaid-card svg .node:hover {
+  filter: drop-shadow(0 3px 8px rgba(37, 99, 235, 0.14));
+}
+.cortex-mermaid-card svg .node rect {
+  rx: 12px;
+  ry: 12px;
+  fill: #edf5ff;
+  stroke: #cfe2ff;
+  stroke-width: 1px;
+  filter: drop-shadow(0 1px 2px rgba(37, 99, 235, 0.06));
+}
+.cortex-mermaid-card svg .node rect.cortex-decision-box,
+.cortex-mermaid-card svg .node.decision rect {
+  rx: 12px;
+  ry: 12px;
+  fill: #f8fbff !important;
+  stroke: #93c5fd !important;
+  stroke-width: 1.25px !important;
+  stroke-dasharray: 5 3;
+}
+.cortex-mermaid-card svg .node foreignObject {
+  overflow: visible;
+}
+.cortex-mermaid-card svg .node .nodeLabel,
+.cortex-mermaid-card svg .node span,
+.cortex-mermaid-card svg .node p {
+  color: #1e40af;
+  font-weight: 500;
+}
+.cortex-mermaid-card svg .edgeLabel rect {
+  rx: 999px;
+  ry: 999px;
+  fill: #eff6ff !important;
+  stroke: #dbeafe;
+  stroke-width: 1px;
+}
+.cortex-mermaid-card svg .edgeLabel span,
+.cortex-mermaid-card svg .edgeLabel p {
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 600;
+}
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='positive'] rect {
+  fill: #ecfdf5 !important;
+  stroke: #bbf7d0 !important;
+}
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='positive'] span,
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='positive'] p {
+  color: #15803d !important;
+}
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='negative'] rect {
+  fill: #fff7ed !important;
+  stroke: #fed7aa !important;
+}
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='negative'] span,
+.cortex-mermaid-card svg .edgeLabel[data-edge-tone='negative'] p {
+  color: #c2410c !important;
+}
+
+/* One heading plus its numbered command steps: a single compact, light
+   section. Native heading/list/list-item structure and numbering stay intact. */
+.cortex-answer .cortex-procedure {
+  margin: 0.95em 0;
+  padding: 1em 1.15em;
+  border: 1px solid #dce3ec;
+  border-radius: 14px;
+  background: #ffffff;
+}
+.cortex-answer .cortex-procedure > :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+  color: #0f172a;
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.cortex-answer .cortex-procedure > ol {
+  margin: 0.6em 0 0;
+  padding-left: 1.35em;
+}
+.cortex-answer .cortex-procedure > ol > li {
+  margin: 0;
+  padding-left: 0.15em;
+}
+.cortex-answer .cortex-procedure > ol > li + li { margin-top: 0.85em; }
+.cortex-answer .cortex-procedure > ol > li > p { margin: 0.2em 0; }
+.cortex-answer .cortex-procedure .cortex-procedure-command { margin-top: 0.15em; }
+.cortex-answer .cortex-procedure-command > pre { margin-top: 0.3em; }
+
+.cortex-answer ul { list-style: disc; }
+.cortex-answer ol { list-style: decimal; }
+.cortex-answer ul ul { list-style: circle; }
+.cortex-answer ol ol { list-style: lower-alpha; }
+.cortex-answer li::marker { color: #94a3b8; }
+.cortex-table-wrap { scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+
+
+/* ---- Streaming rich content blocks -------------------------------------- */
+.cortex-answer { container-type: inline-size; font-size: 0.95rem; line-height: 1.7; }
+
+.cortex-rich-card {
+  --cortex-card-icon: 18px;
+  --cortex-card-gap: 0.5rem;
+  margin: 20px 0;
+  padding: 18px 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1f2937;
+  box-shadow: none;
+}
+.cortex-rich-card.tone-primary {
+  background: #18253d;
+  border-color: #18253d;
+  color: #ffffff;
+}
+.cortex-rich-card.tone-current {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.cortex-rich-card.tone-shared {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+.cortex-rich-card.tone-done {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.cortex-rich-card.tone-warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.cortex-rich-card.tone-danger {
+  background: #fff1f2;
+  border-color: #fecdd3;
+}
+.cortex-rich-card-header {
+  display: grid;
+  grid-template-columns: var(--cortex-card-icon) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--cortex-card-gap);
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: #1f2937;
+}
+.tone-primary .cortex-rich-card-header { color: #ffffff; }
+.tone-current .cortex-rich-card-header { color: #1d4ed8; }
+.tone-shared .cortex-rich-card-header { color: #0f766e; }
+.tone-done .cortex-rich-card-header { color: #166534; }
+.tone-warning .cortex-rich-card-header { color: #92400e; }
+.tone-danger .cortex-rich-card-header { color: #be123c; }
+.cortex-rich-card-header .material-symbols-outlined {
+  width: var(--cortex-card-icon);
+  font-size: 17px;
+  line-height: 1;
+  margin: 0;
+}
+.cortex-rich-card-title { min-width: 0; }
+.cortex-rich-card-body {
+  margin-top: 0.5rem;
+  padding-left: calc(var(--cortex-card-icon) + var(--cortex-card-gap));
+  font-size: 0.88rem;
+  line-height: 1.72;
+  color: #475569;
+}
+.tone-primary .cortex-rich-card-body { color: rgba(255, 255, 255, 0.82); }
+.tone-current .cortex-rich-card-body { color: #1e3a5f; }
+.tone-shared .cortex-rich-card-body { color: #115e59; }
+.tone-done .cortex-rich-card-body { color: #14532d; }
+.tone-warning .cortex-rich-card-body { color: #78350f; }
+.tone-danger .cortex-rich-card-body { color: #881337; }
+
+.cortex-rich-inline p { display: inline; margin: 0; }
+.cortex-rich-inline strong { font-weight: 650; color: inherit; }
+.cortex-rich-inline em { font-style: italic; }
+.cortex-rich-inline code {
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86em;
+}
+.cortex-rich-inline a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+.cortex-rich-markdown > :first-child { margin-top: 0; }
+.cortex-rich-markdown > :last-child { margin-bottom: 0; }
+.cortex-rich-markdown p { margin: 0.38em 0; }
+.cortex-rich-markdown ul,
+.cortex-rich-markdown ol { margin: 0.35em 0; padding-left: 1.25em; }
+.cortex-rich-markdown li { margin: 0.16em 0; }
+.cortex-rich-markdown code {
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86em;
+}
+.cortex-rich-markdown a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+.cortex-rich-group {
+  margin: 28px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cortex-rich-group-title {
+  font-size: 0.94rem;
+  font-weight: 650;
+  color: #1f2937;
+  margin-bottom: 0.7rem;
+}
+.cortex-rich-group-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+.cortex-rich-group-item {
+  min-width: 0;
+  padding: 16px 17px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1f2937;
+  box-shadow: none;
+}
+.cortex-rich-group-item.tone-primary { background: #18253d; border-color: #18253d; color: #ffffff; }
+.cortex-rich-group-item.tone-current { background: #eff6ff; border-color: #bfdbfe; }
+.cortex-rich-group-item.tone-shared { background: #f0fdfa; border-color: #99f6e4; }
+.cortex-rich-group-item.tone-done { background: #f0fdf4; border-color: #bbf7d0; }
+.cortex-rich-group-item.tone-warning { background: #fffbeb; border-color: #fde68a; }
+.cortex-rich-group-item.tone-danger { background: #fff1f2; border-color: #fecdd3; }
+.cortex-rich-group-item-title {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: #1f2937;
+}
+.cortex-rich-group-item.tone-primary .cortex-rich-group-item-title { color: #ffffff; }
+.cortex-rich-group-item.tone-current .cortex-rich-group-item-title { color: #1d4ed8; }
+.cortex-rich-group-item.tone-shared .cortex-rich-group-item-title { color: #0f766e; }
+.cortex-rich-group-item.tone-done .cortex-rich-group-item-title { color: #166534; }
+.cortex-rich-group-item.tone-warning .cortex-rich-group-item-title { color: #92400e; }
+.cortex-rich-group-item.tone-danger .cortex-rich-group-item-title { color: #be123c; }
+.cortex-rich-group-item-body {
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+  line-height: 1.68;
+  color: #64748b;
+}
+.tone-primary .cortex-rich-group-item-body { color: rgba(255, 255, 255, 0.8); }
+.tone-current .cortex-rich-group-item-body { color: #1e3a5f; }
+.tone-shared .cortex-rich-group-item-body { color: #115e59; }
+.tone-done .cortex-rich-group-item-body { color: #14532d; }
+.tone-warning .cortex-rich-group-item-body { color: #78350f; }
+.tone-danger .cortex-rich-group-item-body { color: #881337; }
+
+.cortex-relations { position: relative; }
+.cortex-relations-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  overflow: visible;
+}
+.cortex-relations-layers {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+.cortex-relations-row {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  width: 100%;
+}
+.cortex-relation-node {
+  flex: 0 1 260px;
+  max-width: 300px;
+  min-width: 200px;
+  cursor: pointer;
+  transition: opacity 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.cortex-relation-node:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.cortex-relation-node.is-active {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+}
+.cortex-relation-node.is-dimmed { opacity: 0.38; }
+.cortex-relation-links {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+.cortex-relation-links span {
+  font-size: 0.68rem;
+  line-height: 1.4;
+  color: #64748b;
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 0.12rem 0.35rem;
+}
+.cortex-relation-label {
+  font-size: 10px;
+  fill: #475569;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.cortex-rich-flow {
+  margin: 28px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cortex-rich-flow-title {
+  font-size: 0.94rem;
+  font-weight: 650;
+  color: #1f2937;
+  margin-bottom: 0.6rem;
+}
+.cortex-rich-flow .cortex-mermaid-card {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: none;
+}
+.cortex-rich-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+}
+.cortex-rich-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid #e2e8f0;
+  border-top-color: #3b82f6;
+  animation: cortex-rich-spin 0.8s linear infinite;
+  flex: 0 0 auto;
+}
+@keyframes cortex-rich-spin { to { transform: rotate(360deg); } }
+.cortex-rich-streaming {
+  margin-top: 0.5rem;
+  color: #94a3b8;
+  font-size: 0.68rem;
+  text-align: right;
+}
+.cortex-rich-fallback {
+  margin: 0.9em 0;
+  border-radius: 12px;
+  border: 1px solid #fecdd3;
+  background: #fff7f8;
+  padding: 0.75rem;
+}
+.cortex-rich-fallback-title {
+  color: #be123c;
+  font-size: 0.76rem;
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+.cortex-rich-fallback pre {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.7rem;
+  color: #64748b;
+}
+
+/* Adapt to the width of the answer area, not the viewport. */
+@container (max-width: 700px) {
+  .cortex-relations-row { flex-direction: column; align-items: stretch; }
+  .cortex-relation-node { flex-basis: auto; max-width: none; width: 100%; }
+  .cortex-relations-lines { display: none; }
+  .cortex-relation-links { display: flex; }
+  .cortex-rich-card { padding: 16px; }
+}
+@container (max-width: 560px) {
+  .cortex-rich-group-items { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Lightweight streaming mind map ------------------------------------- */
+.mindmap-lite {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow-x: auto;
+}
+.mindmap-roots {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: max-content;
+}
+.mindmap-branch {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.mindmap-node {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 250px;
+  padding: 6px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mindmap-node-primary {
+  background: #18253d;
+  border-color: #18253d;
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.mindmap-node-current {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.mindmap-node-shared {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+}
+.mindmap-node-neutral {
+  background: #ffffff;
+  border-color: #e5e7eb;
+  color: #334155;
+}
+.mindmap-node.has-children::after {
+  content: '';
+  position: absolute;
+  right: -17px;
+  top: 50%;
+  width: 17px;
+  border-top: 1px solid #cbd5e1;
+}
+.mindmap-children {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 17px;
+  padding-left: 18px;
+  border-left: 1px solid #cbd5e1;
+}
+.mindmap-children > .mindmap-branch {
+  position: relative;
+  padding-left: 16px;
+}
+.mindmap-children > .mindmap-branch::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  width: 18px;
+  border-top: 1px solid #cbd5e1;
+}
+.mindmap-lite-loading {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  background: #ffffff;
+}
+@container (max-width: 700px) {
+  .mindmap-lite { padding: 12px; }
+  .mindmap-roots { min-width: 0; }
+  .mindmap-branch { flex-direction: column; align-items: flex-start; }
+  .mindmap-node { max-width: 100%; white-space: normal; }
+  .mindmap-node.has-children::after { display: none; }
+  .mindmap-children {
+    margin-left: 14px;
+    padding-left: 14px;
+    border-left-style: dashed;
+  }
+  .mindmap-children > .mindmap-branch { padding-left: 12px; }
+  .mindmap-children > .mindmap-branch::before { left: -14px; width: 14px; }
+}
+
+/* Queue panel adapts to the composer width, including narrow center columns. */
+.cortex-queue-panel { container-type: inline-size; }
+.cortex-queue-content { flex: 1 1 170px; }
+@container (max-width: 360px) {
+  .cortex-queue-header > div > span:nth-child(4) { display: none; }
+  .cortex-queue-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+  .cortex-queue-content { flex-basis: 100%; }
+}
+
+/* Context menu: Apple HIG concentric curvature and crisp pixel alignment */
+.cortex-context-menu {
+  padding: 6px !important;
+  border-radius: 16px !important;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.cortex-context-menu::-webkit-scrollbar { display: none; }
+.cortex-context-menu button {
+  min-height: 28px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-radius: 10px !important;
+}
+.cortex-context-menu .h-px {
+  margin-top: 4px !important;
+  margin-bottom: 4px !important;
+}
+
+/* Static skeleton: no spinner while waiting for the first mindmap node. */
+.mindmap-lite-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 96px;
+  justify-content: center;
+}
+.mindmap-skeleton-line {
+  height: 10px;
+  border-radius: 999px;
+  background: #eef2f7;
+}
+
+/* Sequential Jumping Dots Animation for Model Running & Scroll Indicator */
+@keyframes cortexDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.dot-jump-1 {
+  animation: cortexDotBounce 1.2s infinite ease-in-out;
+  animation-delay: 0s;
+}
+.dot-jump-2 {
+  animation: cortexDotBounce 1.2s infinite ease-in-out;
+  animation-delay: 0.2s;
+}
+.dot-jump-3 {
+  animation: cortexDotBounce 1.2s infinite ease-in-out;
+  animation-delay: 0.4s;
+}
+
+/* 2x2 clockwise chasing dot matrix for active working indicators */
+@keyframes cortexStepDotPulse {
+  0%, 70%, 100% {
+    opacity: 0.22;
+    transform: scale(0.9);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+.cortex-step-dots {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 4.5px);
+  grid-template-rows: repeat(2, 4.5px);
+  gap: 2.5px;
+  width: 15px;
+  height: 15px;
+  align-content: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+.cortex-step-dots-sm {
+  grid-template-columns: repeat(2, 4px);
+  grid-template-rows: repeat(2, 4px);
+  gap: 2px;
+  width: 13px;
+  height: 13px;
+}
+.cortex-step-dot {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  animation: cortexStepDotPulse 1.2s infinite ease-in-out;
+}
+/* Clockwise order: top-left (1) -> top-right (2) -> bottom-right (4) -> bottom-left (3) */
+.cortex-step-dot-1 { animation-delay: 0s; }
+.cortex-step-dot-2 { animation-delay: 0.24s; }
+.cortex-step-dot-4 { animation-delay: 0.48s; }
+.cortex-step-dot-3 { animation-delay: 0.72s; }
+
