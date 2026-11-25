@@ -1,3 +1,4 @@
+import { coreFetch } from '../lib/coreAuth';
 import { create } from 'zustand';
 import { useChatStore } from './useChatStore';
 import { useProfileStore } from './useProfileStore';
@@ -208,7 +209,7 @@ export async function requestGoalRunAction(
           permissionMode: useSettingsStore.getState().approvalMode,
         })
       : undefined;
-  const response = await fetch(runActionUrl(target.id, action, target.profileId), {
+  const response = await coreFetch(runActionUrl(target.id, action, target.profileId), {
     method: 'POST',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body,
@@ -235,7 +236,7 @@ export async function requestGoalEdit(
     `${BRIDGE}/api/runs/${encodeURIComponent(target.id)}/goal`,
     target.profileId
   );
-  const response = await fetch(url, {
+  const response = await coreFetch(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

@@ -13,6 +13,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { registerTestCore, testCoreFetch as fetch } from './test-support/core-auth.mjs';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -553,6 +554,7 @@ test('Group 6: Composite recordKey collision safety & real HTTP GET /api/tasks/u
   // Boot real isolated cortex-core.mjs HTTP server on ephemeral port
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  registerTestCore(base, tempHome);
   const child = spawn(process.execPath, ['server/cortex-core.mjs'], {
     cwd: REPO_ROOT,
     env: {

@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { ensureDesktopCore } from '../../lib/desktopCore';
@@ -384,7 +385,7 @@ function ScopedWorkbench({ scopeKey, scope, title, messages, visible, maximized,
           if (stop.signal.aborted) return;
         }
         const health = await workbenchJson<{ workbenchProtocol?: number; workbenchSurfaceProtocol?: number }>(
-          await fetch(`${WORKBENCH_BASE}/health`, { signal, cache: 'no-store' }), 'Cortex Core 暂不可用',
+          await coreFetch(`${WORKBENCH_BASE}/health`, { signal, cache: 'no-store' }), 'Cortex Core 暂不可用',
         );
         if (health.workbenchProtocol !== WORKBENCH_PROTOCOL || health.workbenchSurfaceProtocol !== 1) {
           throw new Error('仍连接到旧版 Cortex Core。结束旧版运行后，点重试连接新版。');
@@ -432,7 +433,7 @@ function ScopedWorkbench({ scopeKey, scope, title, messages, visible, maximized,
       void invoke('terminal_stop', { profileId, sessionId: tab.id, workspacePath: root }).catch(() => {});
     }
     if (tab.kind === 'browser' && root && tab.id !== 'browser') {
-      void fetch(`${WORKBENCH_BASE}/api/workbench/browser`, {
+      void coreFetch(`${WORKBENCH_BASE}/api/workbench/browser`, {
         method: 'POST', headers: { ...WORKBENCH_HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ profile: profileId, sessionId, workspacePath: root, browserTabId: tab.id, action: 'stop' }),
       }).catch(() => {});

@@ -43,6 +43,60 @@ function promptFrames(ws) {
   return ws.frames('prompt');
 }
 
+test('Core health protocol must match before testing the authenticated connection', async () => {
+  const previousFetch = globalThis.fetch;
+  const url = 'ws://127.0.0.1:8765/agent';
+  try {
+    for (const body of [{ protocol: 2 }, { protocol: 2, authProtocol: 2 }, { protocol: 2, authProtocol: '1' }, { protocol: 1, authProtocol: 1 }]) {
+      FakeWebSocket.reset();
+      globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
+      const result = await new CortexEngineClient().testConnection(url);
+      assert.equal(result.success, false);
+      assert.match(result.error, /匹配|升级/);
+      assert.equal(FakeWebSocket.instances.length, 0, 'incompatible health cannot open a socket');
+    }
+    globalThis.fetch = async () => new Response(JSON.stringify({ protocol: 2 }), { status: 200 });
+    const httpMismatch = await new CortexEngineClient().testConnection('http://127.0.0.1:8765/events');
+    assert.equal(httpMismatch.success, false);
+    assert.match(httpMismatch.error, /认证协议/);
+    globalThis.fetch = async () => new Response(JSON.stringify({ protocol: 2, authProtocol: 1 }), { status: 200 });
+    assert.equal((await new CortexEngineClient().testConnection('http://127.0.0.1:8765/events')).success, true);
+    FakeWebSocket.reset();
+    const opening = new CortexEngineClient().testConnection(url);
+    await waitFor(() => FakeWebSocket.instances.length === 1, 'compatible health opens socket');
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    assert.equal((await opening).success, true);
+    assert.equal(ws.frames('auth').length, 1, 'health success must still authenticate WS');
+  } finally {
+    globalThis.fetch = previousFetch;
+    FakeWebSocket.reset();
+  }
+});
+
+test('no prompt is sent until the server acknowledges authentication', async () => {
+  resetRuntime(runtime);
+  FakeWebSocket.autoAuthenticate = false;
+  const engine = new CortexEngineClient();
+  try {
+    const pending = engine.sendPrompt('authenticated turn');
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    await waitFor(() => ws.frames('auth').length === 1, 'client auth frame');
+    assert.equal(ws.frames('auth')[0].secret, 'a'.repeat(64));
+    assert.equal(promptFrames(ws).length, 0);
+    ws.message({ type: 'session_init', sessionId: 's1' });
+    await flush();
+    assert.equal(promptFrames(ws).length, 0, 'business frame cannot substitute for auth_ok');
+    ws.message({ type: 'auth_ok' });
+    await waitFor(() => promptFrames(ws).length === 1, 'prompt after auth_ok');
+    ws.message({ type: 'done', runId: promptFrames(ws)[0].runId });
+    assert.equal((await settledWithin(pending)).status, 'resolved');
+  } finally {
+    await cleanupEngine(engine);
+  }
+});
+
 test('prewarm while a prompt socket is connecting reuses that socket', async () => {
   resetRuntime(runtime);
   const engine = new CortexEngineClient();

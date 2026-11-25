@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import type { Message } from '../../types';
@@ -60,7 +61,7 @@ export function WorkbenchFileView({ file, root, refresh, onAsk, onOpen }: {
     setReviewing(false);
     const route = file.type === 'file' ? '/api/file' : '/api/git/diff';
     const params = new URLSearchParams({ path: file.path, workspace: root });
-    fetch(`${WORKBENCH_BASE}${route}?${params}`, { signal: controller.signal, cache: 'no-store' })
+    coreFetch(`${WORKBENCH_BASE}${route}?${params}`, { signal: controller.signal, cache: 'no-store' })
       .then((response) => workbenchJson<FileData>(response, '无法读取文件'))
       .then((data) => { if (!controller.signal.aborted) setView(data); })
       .catch((reason) => { if (!controller.signal.aborted) setError(workbenchError(reason)); });
@@ -72,7 +73,7 @@ export function WorkbenchFileView({ file, root, refresh, onAsk, onOpen }: {
     setReviewing(true);
     setReviewError('');
     try {
-      const response = await fetch(`${WORKBENCH_BASE}/api/workbench/security-review`, {
+      const response = await coreFetch(`${WORKBENCH_BASE}/api/workbench/security-review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: file.path, workspace: root, diff: content }),

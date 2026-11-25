@@ -33,7 +33,7 @@ async function callCore(pathname, { method = 'GET', body = null, signal } = {}) 
   const url = `${baseUrl()}${pathname}`;
   const response = await fetch(url, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });

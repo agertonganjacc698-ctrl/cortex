@@ -40,8 +40,16 @@ fn resolve_workspace(home: &str) -> PathBuf {
     PathBuf::from(home)
 }
 
+fn is_trusted_app_page(url: &tauri::Url) -> bool {
+    (url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none())
+        || ((url.scheme() == "http" || url.scheme() == "https") && url.host_str() == Some("tauri.localhost") && url.port().is_none())
+        || (cfg!(debug_assertions) && url.scheme() == "http" && url.host_str() == Some("localhost") && url.port() == Some(1420))
+}
+
 #[tauri::command]
-fn get_workbench_agent_secret() -> Result<String, String> {
+fn get_workbench_agent_secret(window: tauri::WebviewWindow) -> Result<String, String> {
+    let url = window.url().map_err(|_| "无法验证当前窗口".to_string())?;
+    if !is_trusted_app_page(&url) { return Err("当前页面无权读取宿主身份".into()); }
     let home = std::env::var("HOME").map_err(|_| "无法定位用户主目录".to_string())?;
     let token_path = PathBuf::from(&home).join(".cortex").join("runtime").join("workbench-ui.token");
     let meta = std::fs::symlink_metadata(&token_path)
@@ -147,6 +155,11 @@ fn ensure_cortex_core(
         .env("CORTEX_NODE_BIN", &node_bin)
         .env("CORTEX_PORT", "8765")
         .env("CORTEX_APP_VERSION", env!("CARGO_PKG_VERSION"));
+    if cfg!(debug_assertions) {
+        command.env("CORTEX_DEV_UI_ORIGIN", "http://localhost:1420");
+    } else {
+        command.env_remove("CORTEX_DEV_UI_ORIGIN");
+    }
     if let Some(engine) = engine_entry {
         command.env("CORTEX_ENGINE_ENTRY", engine);
     }
@@ -176,13 +189,30 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_shell::init())
-        .setup(|_app| {
-            // Core is started by the window JS through `start_cortex_core`
-            // (see cortexEngine.ts). Spawning here too raced the lock and left
-            // two half-started node processes, so this side stays passive.
+        .setup(|app| {
+            let config = app.config().app.windows.iter().find(|window| window.label == "main")
+                .ok_or("缺少主窗口配置")?;
+            tauri::WebviewWindowBuilder::from_config(app, config)?
+                .on_navigation(is_trusted_app_page)
+                .on_new_window(|url, _features| {
+                    if is_trusted_app_page(&url) {
+                        tauri::webview::NewWindowResponse::Allow
+                    } else {
+                        tauri::webview::NewWindowResponse::Deny
+                    }
+                })
+                .build()?;
+            // Core remains started by the window JS through start_cortex_core.
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(|invoke| {
+            let trusted = invoke.message.webview_ref().url().ok()
+                .is_some_and(|url| is_trusted_app_page(&url));
+            if !trusted {
+                invoke.resolver.reject("当前页面无权使用桌面接口");
+                return true;
+            }
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             get_system_info,
             get_workbench_agent_secret,
             start_cortex_core,
@@ -191,7 +221,9 @@ pub fn run() {
             workbench_terminal::terminal_input,
             workbench_terminal::terminal_resize,
             workbench_terminal::terminal_stop
-        ])
+            ];
+            handler(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

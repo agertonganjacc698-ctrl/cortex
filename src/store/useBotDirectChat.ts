@@ -1,3 +1,5 @@
+import { sendSocketAuth, forgetCoreSecret, registerCoreTarget } from '../lib/coreAuth';
+import { coreFetch } from '../lib/coreAuth';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { canonicalBotChatId } from '../lib/bots';
@@ -53,7 +55,7 @@ function load(botId: string) {
       url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
       url.pathname = `/api/bot-manager/bots/${encodeURIComponent(botId)}/chat`;
       url.search = '';
-      const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const response = await coreFetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       const data = await response.json();
       if (!response.ok && data?.code === 'PROFILE_NOT_FOUND') {
         update(botId, { messages: [], status: 'idle', profileMissing: true });
@@ -89,6 +91,7 @@ async function send(botId: string, expectedWorkspacePath: string | null, project
   if (state.status !== 'idle' || !prompt || loads.has(botId) || runs.has(botId)) return;
   let socket: WebSocket;
   try {
+    registerCoreTarget(bridgeUrl(botId));
     socket = new WebSocket(bridgeUrl(botId));
   } catch (error) {
     update(botId, { error: label(error) });
@@ -119,10 +122,16 @@ async function send(botId: string, expectedWorkspacePath: string | null, project
     } catch {}
   }
 
+  let authenticated = false;
+  socket.onopen = () => { void sendSocketAuth(socket, bridgeUrl(botId)).catch(() => finish('宿主身份不可用')); };
   socket.onmessage = (event) => {
     if (runs.get(botId)?.id !== id) return;
     let data;
     try { data = JSON.parse(event.data); } catch { return; }
+    if (!authenticated) {
+      if (data.type === 'auth_ok') authenticated = true;
+      return;
+    }
     if (data.runId && data.runId !== id) return;
     switch (data.type) {
       case 'session_init':
@@ -197,7 +206,7 @@ async function send(botId: string, expectedWorkspacePath: string | null, project
         break;
     }
   };
-  socket.onclose = () => finish(stopping ? null : 'Bot 连接已断开，请重新载入对话');
+  socket.onclose = () => { if (!authenticated) forgetCoreSecret(bridgeUrl(botId)); finish(stopping ? null : 'Bot 连接已断开，请重新载入对话'); };
   socket.onerror = () => finish('无法连接 Cortex Core，请重试');
   function stop() {
     if (stopping) return;

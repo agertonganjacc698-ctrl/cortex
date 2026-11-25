@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import {
   WORKBENCH_BASE, WORKBENCH_HEADERS, workbenchJson, workbenchPageSaveBody, workbenchQuery, type WorkbenchScope,
 } from './workbench';
@@ -13,13 +14,13 @@ export function workspaceUrl(path: string, scope: WorkbenchScope, params: Record
 }
 
 function read<T>(path: string, scope: WorkbenchScope, params?: Record<string, string>, signal?: AbortSignal) {
-  return fetch(workspaceUrl(path, scope, params), {
+  return coreFetch(workspaceUrl(path, scope, params), {
     headers: WORKBENCH_HEADERS, cache: 'no-store', signal,
   }).then((response) => workbenchJson<T>(response, '无法读取工作台内容'));
 }
 
 function save<T>(path: string, scope: WorkbenchScope, method: string, body: object) {
-  return fetch(workspaceUrl(path, scope), {
+  return coreFetch(workspaceUrl(path, scope), {
     method, headers: { 'Content-Type': 'application/json', ...WORKBENCH_HEADERS },
     body: JSON.stringify(body), cache: 'no-store',
   }).then((response) => workbenchJson<T>(response, '无法保存工作台内容'));
@@ -43,7 +44,7 @@ export const readSideChat = (scope: WorkbenchScope, id: string, signal?: AbortSi
 export async function sendSideChat(scope: WorkbenchScope, id: string, input: {
   prompt: string; context: string; model?: string;
 }, signal: AbortSignal, onDelta: (text: string) => void) {
-  const response = await fetch(workspaceUrl('/side-chat', scope, { id }), {
+  const response = await coreFetch(workspaceUrl('/side-chat', scope, { id }), {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...WORKBENCH_HEADERS },
     body: JSON.stringify(input), signal,
   });

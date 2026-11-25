@@ -111,7 +111,7 @@ async function callCore(payload, signal) {
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
       body: JSON.stringify(payload),
       signal: requestSignal(signal),
     });

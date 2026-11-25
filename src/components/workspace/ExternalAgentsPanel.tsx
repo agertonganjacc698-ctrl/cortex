@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { workbenchError, workbenchQuery } from '../../lib/workbench';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -125,7 +126,7 @@ export function ExternalAgentsPanel({ profileId, sessionId, workspacePath, activ
         schedule(750);
       }, 7500);
       try {
-        const data = await readResult(await fetch(`${endpoint}?${query}`, { headers, signal: request.signal }));
+        const data = await readResult(await coreFetch(`${endpoint}?${query}`, { headers, signal: request.signal }));
         if (cancelled || token !== sequence || scopeRef.current !== originScope) return;
         if (generation !== mutationRef.current) return;
         setAgents(data.agents);
@@ -171,7 +172,7 @@ export function ExternalAgentsPanel({ profileId, sessionId, workspacePath, activ
       throw new Error('当前浏览器预览未接入桌面端可信身份凭据；请在 Cortex 桌面端主 Agent 工作台或通过主 Agent 对话工具调度外部 Agent。');
     }
     const uiSecret = await invoke<string>('get_workbench_agent_secret');
-    const lease = await readResult(await fetch(leaseEndpoint, {
+    const lease = await readResult(await coreFetch(leaseEndpoint, {
       method: 'POST',
       headers: { ...headers, 'X-Cortex-UI-Secret': uiSecret },
       body: JSON.stringify({ profile: profileId, sessionId, workspacePath }),
@@ -196,7 +197,7 @@ export function ExternalAgentsPanel({ profileId, sessionId, workspacePath, activ
     try {
       const agentToken = await acquireAgentToken(originScope);
       if (operationRef.current !== operation || scopeRef.current !== originScope) return;
-      const response = await fetch(endpoint, {
+      const response = await coreFetch(endpoint, {
         method: 'POST',
         headers: { ...headers, 'X-Cortex-Agent-Token': agentToken },
         body: JSON.stringify({

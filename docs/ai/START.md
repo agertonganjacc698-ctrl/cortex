@@ -1,5 +1,6 @@
 # Cortex 项目上下文与交接入口
 
+2026-11-26 最新执行授权：用户要求按清单开始第一阶段，从 [F01](tasks/F01-control-plane-auth.md) 按依赖分工实施，由总控审计验收。当前分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划基线本地提交 `7d74051`。执行看 STATE 与 F01 卡；以下 ASSESS 记录是已完成的前序规划，不能把“仅出清单”当成当前限制。
 2026-11-26 · 最新任务为 [ASSESS-02 清单对照与对齐](tasks/ASSESS-02-checklist-alignment.md)：[执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 与[对照记录](reports/ASSESS-02-checklist-comparison.md) 已保存，文档 review_ready，业务未实施。用户确认同身份不同聊天独立推进、切聊天继续、授权跟具体任务，以及保持既有链路的改造颗粒度；见 PROJECT D015–D017。产品输入仍为已合并 PR #3 的 `36f8b8c`，分支 `codex/production-architecture-assessment` 仅文档变更。控制面 P0 优先，R01/R02 不重复修；原生候选/真实模型/用户整版验收未完成。
 
 ## 接手顺序

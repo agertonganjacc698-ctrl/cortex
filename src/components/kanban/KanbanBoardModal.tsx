@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUIStore } from '../../store/useUIStore';
 import { useKanbanStore } from '../../store/useKanbanStore';
@@ -85,7 +86,7 @@ export const KanbanBoardModal: React.FC = () => {
     const profileSnapshot = currentProfileId;
     setSupervisionLoading(true);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase()}${withProfileParam('/api/supervision', profileSnapshot)}`,
         { cache: 'no-store' }
       );

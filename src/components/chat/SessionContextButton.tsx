@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useSettingsStore, formatContextWindow } from '../../store/useSettingsStore';
@@ -404,7 +405,7 @@ export const SessionContextButton: React.FC = () => {
   const openExport = async () => {
     if (!exportPath) return;
     try {
-      await fetch(`${coreHttpBase()}/api/open-finder`, {
+      await coreFetch(`${coreHttpBase()}/api/open-finder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: exportPath }),

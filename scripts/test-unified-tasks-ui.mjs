@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { registerTestCore, testCoreFetch as fetch } from './test-support/core-auth.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -366,6 +367,7 @@ test('6. Frontend controller end-to-end against isolated workspace cortex-core.m
 
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tempHome);
   const child = spawn(process.execPath, ['server/cortex-core.mjs'], {
     cwd: REPO_ROOT,
     env: {
@@ -399,6 +401,7 @@ test('6. Frontend controller end-to-end against isolated workspace cortex-core.m
     const controller = createUnifiedTasksController({
       initialProfileId: 'alpha',
       getBaseUrl: () => baseUrl,
+      fetchImpl: fetch,
     });
 
     // 1) alpha loads real completed-but-unverified run

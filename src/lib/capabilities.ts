@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import { WORKBENCH_BASE, WORKBENCH_HEADERS, workbenchJson, workbenchQuery, type WorkbenchScope } from './workbench';
 import { ensureDesktopCore, isDesktopCoreUrl } from './desktopCore';
 
@@ -40,7 +41,7 @@ export interface CapabilitySettings {
 }
 
 function request<T>(url: string, options: RequestInit = {}) {
-  return fetch(url, {
+  return coreFetch(url, {
     cache: 'no-store', ...options,
     headers: { ...WORKBENCH_HEADERS, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
   }).then((response) => workbenchJson<T>(response, '此功能需要更新 Cortex Core 或重试'));
@@ -53,7 +54,7 @@ async function connectionRequest<T>(query = '', options: RequestInit = {}) {
     const startup = await ensureDesktopCore({ refresh });
     if (startup.state !== 'ready') throw new Error(startup.message);
   }
-  const send = () => fetch(base + '/connections' + query, {
+  const send = () => coreFetch(base + '/connections' + query, {
     cache: 'no-store', ...options,
     headers: { ...WORKBENCH_HEADERS, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
   });

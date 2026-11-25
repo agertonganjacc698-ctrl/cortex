@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useProfileStore } from '../../store/useProfileStore';
@@ -1197,7 +1198,7 @@ export const RunPanel: React.FC = () => {
     fetchAbortRef.current = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         runApiUrl(`/api/runs?sessionId=${encodeURIComponent(sessionId)}`, profileId),
         { cache: 'no-store', signal: controller.signal }
       );
@@ -1411,7 +1412,7 @@ export const RunPanel: React.FC = () => {
     path: string,
     body?: unknown
   ) => {
-    const response = await fetch(
+    const response = await coreFetch(
       runApiUrl(`/api/runs/${encodeURIComponent(runId)}${path}`, scope.profileId),
       {
         method,

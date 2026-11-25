@@ -24,6 +24,7 @@
  *    (`mode: 'plan'` & `planning-mode`) never triggers business execution.
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -386,7 +387,7 @@ rl.on('line', async (line) => {
       } else if (firstDeliv?.apiUrl && capUrl) {
         try {
           const origin = new URL(capUrl).origin;
-          const delivRes = await fetch(origin + firstDeliv.apiUrl);
+          const delivRes = await fetch(origin + firstDeliv.apiUrl, { headers: { 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' } });
           if (delivRes.ok) betaContent = (await delivRes.text()).trim();
         } catch {}
       }
@@ -502,6 +503,7 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
   const fakeEnginePath = createFakeEngineScript(tmpHome, traceLogPath);
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
 
   // Seed default workspace & minimal auth/models so Core boots cleanly
   const defaultWorkspace = path.join(tmpHome, 'default-workspace');
@@ -603,7 +605,7 @@ test('T003-3 Goal Run E2E: duty admission, delegation closure, isolation, resume
     // Case 4 (pre-setup): Switch active UI WS Profile to `gamma`!
     // Must NEVER change any Goal Run's execution Profile.
     // -----------------------------------------------------------------------
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     await new Promise((resolve, reject) => {
       ws.once('open', resolve);
       ws.once('error', reject);

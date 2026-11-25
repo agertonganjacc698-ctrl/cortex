@@ -6,6 +6,7 @@
  * isolation) against the real `server/cortex-core.mjs` process.
  */
 import assert from 'node:assert/strict';
+import { registerTestCore, testCoreFetch as fetch } from './test-support/core-auth.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -240,7 +241,7 @@ rl.on('line', async (line) => {
       const postSub = (status, note = '') =>
         fetch(process.env.CORTEX_BRIDGE_URL + '/api/subagents/status', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Cortex-Tool-Token': process.env.CORTEX_INTERNAL_TOOL_TOKEN || '' },
           body: JSON.stringify({
             id: 'sub-real-1',
             role: 'scout',
@@ -310,6 +311,7 @@ async function main() {
 
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
   const core = spawn(process.execPath, [CORE_PATH], {
     env: {
       ...process.env,

@@ -414,6 +414,23 @@ function credentialWriteTarget(ctx) {
   return overridesPath;
 }
 
+function clearOwnedProfileCredential(ctx, provider) {
+  const targets = ctx.isDefault ? [ctx.authPath] : [ctx.authPath, authOverridesPathFor(ctx)]
+    .filter((target) => profilePathIsOwned(ctx, target));
+  for (const target of targets) {
+    if (!fs.existsSync(target)) continue;
+    const data = readJsonObjectFile(target);
+    const entry = data[provider];
+    if (!entry || typeof entry !== 'object' || !Object.hasOwn(entry, 'key')) continue;
+    const updated = { ...entry };
+    delete updated.key;
+    if (Object.keys(updated).every((key) => key === 'type') && updated.type === 'api_key') delete data[provider];
+    else data[provider] = updated;
+    if (target === ctx.authPath) writeProfileAuth(ctx, data);
+    else writeScopedFile(target, JSON.stringify(data, null, 2), ctx, { label: AUTH_OVERRIDES_FILENAME });
+  }
+}
+
 function writeProfileCredential(ctx, entries) {
   const target = credentialWriteTarget(ctx);
   if (target === ctx.authPath) {
@@ -3615,6 +3632,7 @@ function taskEngineEnv(workspacePath, sessionId = '', projectKind = 'work', extr
     P\u0049_CODING_AGENT_DIR: profile.agentDir,
   };
   delete env.CORTEX_WORKBENCH_UI_SECRET;
+  delete env.CORTEX_INTERNAL_TOOL_TOKEN;
   try {
     const auth = readProfileAuthData(profile);
     Object.assign(env, authEnvFor(auth));
@@ -3912,6 +3930,16 @@ function runTaskOnEngine(task, options = {}) {
         childEnv[k] = String(v);
       }
     }
+    delete childEnv.CORTEX_WORKBENCH_UI_SECRET;
+    const internalLease = noTools ? null : issueInternalToolLease(() => ({
+      profileId: taskProfile.id, sessionId: String(task.sessionId || task.id || ''), cwd: workspace,
+      runId: String(task.runId || ''), kanban: kanban ? {
+        taskId: String(kanban.taskId || ''), claimLock: String(kanban.claimLock || ''),
+      } : null,
+      planning: () => Boolean(planModeFile && fs.existsSync(planModeFile)) || isSessionPlanning(String(task.sessionId || task.id || ''), taskProfile.id, taskProfile),
+      readOnly: () => Boolean((typeof capabilityScope === 'function' ? capabilityScope(capabilityAbort?.signal)?.readOnly : capabilityScope?.readOnly) || ['read_only'].includes(readProfileSettings(taskProfile.stateDir).boundary?.toolMode)),
+    }));
+    if (internalLease) childEnv.CORTEX_INTERNAL_TOOL_TOKEN = internalLease.token;
     const child = spawn(NODE_BIN, args, {
       cwd: workspace,
       env: childEnv,
@@ -3920,6 +3948,10 @@ function runTaskOnEngine(task, options = {}) {
       // pause/cancel/timeout can terminate the whole subtree.
       detached: process.platform !== 'win32',
     });
+    if (internalLease) {
+      child.once('close', internalLease.revoke);
+      child.once('error', internalLease.revoke);
+    }
     if (typeof onChild === 'function') {
       try {
         onChild({ pid: child.pid || null, startedAt: Date.now() });
@@ -3975,6 +4007,7 @@ function runTaskOnEngine(task, options = {}) {
       done = true;
       try { capabilityAbort?.abort(); } catch {}
       capabilityLease?.revoke();
+      internalLease?.revoke();
       if (timer) {
         clearTimeout(timer);
         timer = null;
@@ -4004,6 +4037,7 @@ function runTaskOnEngine(task, options = {}) {
       if (done || terminating) return;
       terminating = kind;
       try { capabilityAbort?.abort(); } catch {}
+      internalLease?.revoke();
       // Wait for the child to actually leave before the executor retries or
       // resumes; otherwise a new task can overlap an old writer.
       try { child.stdin.end(); } catch {}
@@ -6809,13 +6843,9 @@ function queryEngineState(profile = null) {
 // (hard-denied to all agent/profile tools by security-policy.mjs), never exposed
 // over anonymous HTTP/WS endpoints, and stripped from every child engine env.
 const WORKBENCH_UI_TOKEN_FILE = path.join(CORTEX_DIR, 'runtime', 'workbench-ui.token');
-const WORKBENCH_UI_SECRET =
-  typeof process.env.CORTEX_WORKBENCH_UI_SECRET === 'string' &&
-  /^[a-f0-9]{32,128}$/i.test(process.env.CORTEX_WORKBENCH_UI_SECRET.trim())
-    ? process.env.CORTEX_WORKBENCH_UI_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+const WORKBENCH_UI_SECRET = crypto.randomBytes(32).toString('hex');
 
-(function publishWorkbenchUiSecret() {
+function publishWorkbenchUiSecret() {
   try {
     const dir = path.dirname(WORKBENCH_UI_TOKEN_FILE);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -6840,7 +6870,64 @@ const WORKBENCH_UI_SECRET =
   } catch (err) {
     console.warn('[Cortex Core] failed to write workbench-ui.token:', err?.message || err);
   }
-})();
+}
+
+// This credential is restricted to the small set of extension endpoints below.
+// It is never accepted as a host credential and is revoked with its engine.
+const internalToolScopes = new Map();
+const subagentToolLeases = new Map();
+function issueInternalToolLease(readScope) {
+  const token = crypto.randomBytes(32).toString('hex');
+  internalToolScopes.set(token, readScope);
+  return { token, revoke: () => internalToolScopes.delete(token) };
+}
+function authorizeInternalToolRequest(req, url) {
+  const scope = internalToolScopes.get(req.headers['x-cortex-tool-token'])?.();
+  if (!scope) return false;
+  const p = url.pathname;
+  const method = req.method;
+  const simple = (scope.canDelegate !== false && p === '/api/internal/subagent-lease' && method === 'POST') ||
+    (p === '/api/sessions/search' && method === 'POST') ||
+    (p === '/api/subagents/status' && method === 'POST') ||
+    (p === '/api/handoffs/deliverable' && method === 'GET') ||
+    (p === '/api/skills/market/search' && method === 'GET') ||
+    (p === '/api/skills/market/install' && method === 'POST');
+  const match = p.match(/^\/api\/kanban\/tasks\/([^/]+)(?:\/(comment|heartbeat|review|complete|block))?$/);
+  const kanban = match && scope.kanban && decodeURIComponent(match[1]) === scope.kanban.taskId &&
+    ((!match[2] && method === 'GET') || (match[2] && method === 'POST'));
+  if (!simple && !kanban) return false;
+  if (scope.canDelegate === false && p !== '/api/sessions/search') return false;
+  if ((p === '/api/skills/market/install' || (kanban && method === 'POST')) && (scope.planning() || scope.readOnly())) return false;
+  if (url.searchParams.has('profile') && url.searchParams.get('profile') !== scope.profileId) return false;
+  req.internalToolScope = scope;
+  return true;
+}
+function checkInternalToolBody(req, body, res) {
+  const scope = req.internalToolScope;
+  if (!scope) return true;
+  const invalidProfile = [body.profile, body.profileId].some((value) => value != null && String(value) !== scope.profileId);
+  const status = req.url.startsWith('/api/subagents/status');
+  if (status && !scope.runId && scope.sessionId) {
+    const active = runStore.listRuns(scope.sessionId).find((run) =>
+      runProfileIdOf(run) === scope.profileId && ['planning', 'running', 'verifying'].includes(run.status));
+    if (active) scope.runId = active.id;
+  }
+  const existingStatus = status && body.id ? subagentStatuses.get(String(body.id)) : null;
+  const invalidStatus = status && ((body.sessionId && String(body.sessionId) !== scope.sessionId) ||
+    (body.runId && String(body.runId) !== String(scope.runId || '')) ||
+    (existingStatus && (existingStatus.profileId !== scope.profileId || existingStatus.sessionId !== scope.sessionId ||
+      String(existingStatus.runId || '') !== String(scope.runId || ''))));
+  const kanban = req.url.startsWith('/api/kanban/tasks/');
+  const invalidClaim = kanban && req.method === 'POST' && String(body.owner || '') !== String(scope.kanban?.claimLock || '');
+  if (invalidProfile || invalidStatus || invalidClaim) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'tool scope mismatch', code: 'TOOL_SCOPE_MISMATCH' }));
+    return false;
+  }
+  if (status) { body.profileId = scope.profileId; body.sessionId = scope.sessionId; body.runId = scope.runId || null; }
+  else if (req.url.startsWith('/api/sessions/search') || req.url.startsWith('/api/skills/market/install')) body.profile = scope.profileId;
+  return true;
+}
 
 const WORKBENCH_AGENT_LEASE_TTL_MS = 30 * 60 * 1000;
 const WORKBENCH_AGENT_LEASE_MAX = 128;
@@ -7027,9 +7114,13 @@ const workbenchEngineScopes = new Map();
 const workbenchSessionIdPattern = /^[A-Za-z0-9._-]{1,160}$/;
 
 function isWorkbenchAppOrigin(origin) {
-  return origin === '' || origin === 'tauri://localhost' ||
-    /^https?:\/\/tauri\.localhost$/i.test(origin) ||
-    /^http:\/\/(localhost|127\.0\.0\.1):1420$/i.test(origin);
+  if (!origin || origin === 'tauri://localhost' || origin === 'http://tauri.localhost' || origin === 'https://tauri.localhost') return true;
+  const configured = process.env.CORTEX_DEV_UI_ORIGIN || '';
+  try {
+    const parsed = new URL(configured);
+    return parsed.origin === configured && ['http:', 'https:'].includes(parsed.protocol) &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) && origin === configured;
+  } catch { return false; }
 }
 
 function interactiveScratchDir(sessionId) {
@@ -7386,11 +7477,7 @@ async function handleCoreRequest(req, res) {
     res.end(JSON.stringify({ error: '工作区仅接受 Cortex 应用请求' }));
     return;
   }
-  const allowedOrigin =
-    origin === '' ||
-    /^tauri:\/\/localhost$/i.test(origin) ||
-    /^https?:\/\/tauri\.localhost$/i.test(origin) ||
-    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const allowedOrigin = isWorkbenchAppOrigin(origin);
   if (origin && !allowedOrigin) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'origin not allowed' }));
@@ -7402,7 +7489,7 @@ async function handleCoreRequest(req, res) {
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   const isHumanHandoffWrite = /^\/api\/handoffs\/(answer|review)(?:\?|$)/.test(req.url || '');
-  res.setHeader('Access-Control-Allow-Headers', isHumanHandoffWrite ? 'Content-Type, X-Cortex-UI-Secret' : isWorkbench ? 'Content-Type, X-Cortex-Workbench' : 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Cortex-UI-Secret, X-Cortex-Workbench, X-Cortex-Agent-Token, X-Cortex-Tool-Token, Authorization');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -7412,6 +7499,19 @@ async function handleCoreRequest(req, res) {
 
   try {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const publicHealth = req.method === 'GET' && ['/health', '/api/health', '/agent/health'].includes(url.pathname);
+  const capabilityTool = req.method === 'POST' && url.pathname === '/api/workbench/capabilities/tool' &&
+    Boolean(capabilities.resolveScope(req.headers['x-cortex-workbench']));
+  const browserTool = url.pathname.startsWith('/api/workbench/browser') &&
+    Boolean(workbenchEngineScopes.get(req.headers['x-cortex-workbench'])?.());
+  const agentTool = req.method === 'POST' && url.pathname === '/api/workbench/agents' &&
+    Boolean(extractWorkbenchAgentToken(req)); // The handler validates lease and operation before acting.
+  const hostAuthenticated = verifyWorkbenchUiSecret(req.headers['x-cortex-ui-secret']);
+  if (!publicHealth && !hostAuthenticated && !capabilityTool && !browserTool && !agentTool && !authorizeInternalToolRequest(req, url)) {
+    res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: 'authentication required', code: 'HOST_AUTH_REQUIRED' }));
+    return;
+  }
   if (/^\/api\/bot-manager\/(?:bots|bot-rooms)(?:\/|$)/.test(url.pathname)) {
     url.pathname = url.pathname.replace('/bot-manager', '');
   }
@@ -7430,6 +7530,7 @@ async function handleCoreRequest(req, res) {
         port: PORT,
         // Bump when the frontend/core contract changes incompatibly.
         protocol: 2,
+        authProtocol: 1,
         workbenchProtocol: 1,
         workbenchSurfaceProtocol: 1,
         botsProtocol: 2,
@@ -7442,6 +7543,54 @@ async function handleCoreRequest(req, res) {
         pid: process.pid,
       })
     );
+    return;
+  }
+
+  if (url.pathname === '/api/internal/subagent-lease' && req.method === 'POST') {
+    const parentToken = req.headers['x-cortex-tool-token'];
+    const parentReader = internalToolScopes.get(parentToken);
+    const parent = parentReader?.();
+    if (!parent || parent.canDelegate === false) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'tool authentication required', code: 'TOOL_AUTH_REQUIRED' }));
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (body.action === 'revoke') {
+      const child = subagentToolLeases.get(body.token);
+      if (child?.parentToken === parentToken) { child.revoke(); subagentToolLeases.delete(body.token); }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ success: true }));
+      return;
+    }
+    if (body.action !== 'issue' || typeof body.taskId !== 'string' || !/^[A-Za-z0-9._-]{1,160}$/.test(body.taskId) ||
+        !Number.isSafeInteger(body.attempt) || body.attempt < 1 || typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid subagent lease request' }));
+      return;
+    }
+    let childCwd;
+    try { childCwd = fs.realpathSync(body.cwd); if (!fs.statSync(childCwd).isDirectory()) throw new Error('not directory'); }
+    catch { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid subagent cwd' })); return; }
+    for (const [token, child] of subagentToolLeases) {
+      if (child.expiresAt <= Date.now() || !internalToolScopes.get(child.parentToken)?.()) {
+        child.revoke(); subagentToolLeases.delete(token);
+      }
+    }
+    if (subagentToolLeases.size >= 256) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'too many subagent leases' }));
+      return;
+    }
+    const expiresAt = Date.now() + 30 * 60 * 1000;
+    const lease = issueInternalToolLease(() => {
+      const current = internalToolScopes.get(parentToken)?.();
+      if (!current || Date.now() >= expiresAt) return null;
+      return { ...current, canDelegate: false, kanban: null, subagentId: body.taskId, attempt: body.attempt, cwd: childCwd };
+    });
+    subagentToolLeases.set(lease.token, { parentToken, expiresAt, revoke: lease.revoke });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ token: lease.token, expiresAt }));
     return;
   }
 
@@ -9399,11 +9548,19 @@ async function handleCoreRequest(req, res) {
 
   if (url.pathname === '/api/handoffs/deliverable' && req.method === 'GET') {
     try {
-      const profile = requestProfile(url);
+      const profile = req.internalToolScope ? profileRegistry.resolve(req.internalToolScope.profileId) : requestProfile(url);
       const handoffId = String(url.searchParams.get('handoffId') || '').trim();
       const requestedPath = String(url.searchParams.get('path') || '').trim();
       const store = getHandoffStore();
       const handoff = store.get(handoffId);
+      const toolScope = req.internalToolScope;
+      if (toolScope && (!handoff || handoff.fromProfileId !== toolScope.profileId ||
+          handoff.sourceSessionId !== toolScope.sessionId ||
+          (handoff.sourceRunId && handoff.sourceRunId !== toolScope.runId))) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'tool scope mismatch', code: 'TOOL_SCOPE_MISMATCH' }));
+        return;
+      }
       if (!handoff || (handoff.fromProfileId !== profile.id && handoff.toProfileId !== profile.id)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: '未找到对应的交接单', code: 'HANDOFF_NOT_FOUND' }));
@@ -9617,35 +9774,25 @@ async function handleCoreRequest(req, res) {
     const body = await readJsonBody(req);
     try {
       const profile = requestProfile(url, body);
-      const { provider, apiKey } = body;
-      if (!provider || !apiKey) {
+      const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
+      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      if (!provider || (body.clear !== true && !apiKey) || (body.clear === true && apiKey)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'provider and apiKey are required' }));
+        res.end(JSON.stringify({ error: 'provider and either apiKey or clear are required' }));
         return;
       }
-      const credentialTarget = credentialWriteTarget(profile);
-      assertWritableTarget(
-        credentialTarget,
-        profile,
-        credentialTarget === profile.authPath
-          ? 'auth.json'
-          : AUTH_OVERRIDES_FILENAME
-      );
-      writeProfileCredential(profile, {
-        [provider]: {
-          type: 'api_key',
-          key: apiKey.trim(),
-        },
-      });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (body.clear === true) clearOwnedProfileCredential(profile, provider);
+      else {
+        const target = credentialWriteTarget(profile);
+        assertWritableTarget(target, profile, target === profile.authPath ? 'auth.json' : AUTH_OVERRIDES_FILENAME);
+        writeProfileCredential(profile, { [provider]: { type: 'api_key', key: apiKey } });
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ success: true, provider, profile: profile.id }));
-    } catch (error) {
-      sendScopedError(res, error);
-    }
+    } catch (error) { sendScopedError(res, error); }
     return;
   }
 
-  // Dynamic model probe / inspect (agent fetches real context window & specs)
   if (url.pathname === '/api/models/key' && req.method === 'GET') {
     try {
       const profile = requestProfile(url);
@@ -9655,24 +9802,11 @@ async function handleCoreRequest(req, res) {
         res.end(JSON.stringify({ error: 'provider required' }));
         return;
       }
-      let apiKey = '';
-      let hasSharedKey = false;
-      if (profile.isDefault) {
-        // The default profile owns its auth file and may display the key.
-        apiKey = String(readProfileAuthData(profile)[provider]?.key || '');
-      } else {
-        // Named profiles only receive keys they own and can edit. A shared
-        // default login is reported by flag, never by value.
-        apiKey = String(
-          readOwnedProfileCredentialData(profile)[provider]?.key || ''
-        );
-        if (!apiKey) hasSharedKey = sharedProviderKeyAvailable(profile, provider);
-      }
+      const hasApiKey = Boolean(readOwnedProfileCredentialData(profile)[provider]?.key);
+      const hasSharedKey = !profile.isDefault && !hasApiKey && sharedProviderKeyAvailable(profile, provider);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ apiKey, hasSharedKey, profile: profile.id }));
-    } catch (error) {
-      sendScopedError(res, error);
-    }
+      res.end(JSON.stringify({ hasApiKey, hasSharedKey, profile: profile.id }));
+    } catch (error) { sendScopedError(res, error); }
     return;
   }
 
@@ -10596,6 +10730,7 @@ async function handleCoreRequest(req, res) {
   // ---- Session search (FTS5) ----------------------------------------------
   if (url.pathname === '/api/sessions/search' && req.method === 'POST') {
     const body = await readJsonBody(req);
+    if (!checkInternalToolBody(req, body, res)) return;
     if (body.__invalidJson) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: { code: 'INVALID_ARGUMENT', message: 'invalid JSON body' } }));
@@ -10716,6 +10851,7 @@ async function handleCoreRequest(req, res) {
   // ---- Subagent live status ------------------------------------------------
   if (url.pathname === '/api/subagents/status' && req.method === 'POST') {
     const body = await readJsonBody(req);
+    if (!checkInternalToolBody(req, body, res)) return;
     if (body.id) {
       const profileId = String(body.profileId || 'default');
       let resolvedRunId = body.runId ? String(body.runId) : '';
@@ -12903,6 +13039,7 @@ async function handleCoreRequest(req, res) {
     const action = kanbanTaskRoute[2] || '';
     try {
       const body = req.method === 'GET' ? {} : await readJsonBody(req);
+      if (!checkInternalToolBody(req, body, res)) return;
       if (body.__invalidJson) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'invalid JSON body', code: 'invalid_input' }));
@@ -13221,6 +13358,7 @@ async function handleCoreRequest(req, res) {
 
   if (url.pathname === '/api/skills/market/install' && req.method === 'POST') {
     const body = await readJsonBody(req);
+    if (!checkInternalToolBody(req, body, res)) return;
     let profile;
     try {
       profile = requestProfile(url, body);
@@ -14037,15 +14175,7 @@ const wss = new WebSocketServer({
   verifyClient: (info, callback) => {
     if (retiringCore) return callback(false, 503, 'Core is changing versions');
     const origin = String(info.origin || '');
-    const allowed =
-      !origin ||
-      /^tauri:\/\/localhost$/i.test(origin) ||
-      /^https?:\/\/tauri\.localhost$/i.test(origin) ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
-    if (!allowed) {
-      callback(false, 403, 'origin not allowed');
-      return;
-    }
+    if (!isWorkbenchAppOrigin(origin)) return callback(false, 403, 'origin not allowed');
     callback(true);
   },
 });
@@ -14067,7 +14197,6 @@ try {
 // thread + window JS). A pid lock keeps exactly one listener per user.
 // ---------------------------------------------------------------------------
 (function acquireCoreLock() {
-  if (process.env.CORTEX_ALLOW_MULTI === '1') return;
   const lockPath = path.join(CORTEX_DIR, 'core.lock');
   const myPid = String(process.pid);
   const readHolder = () => {
@@ -14121,8 +14250,8 @@ try {
     }
   }
   if (!acquired) {
-    console.warn('[Cortex Core] 未取得实例锁，继续启动（端口占用时由绑定失败兜底）');
-    return;
+    console.warn('[Cortex Core] 未取得实例锁，拒绝启动');
+    process.exit(1);
   }
   const release = () => {
     try {
@@ -14298,6 +14427,27 @@ function connectExternalBotChat(ws, chat, initialBot) {
 }
 
 wss.on('connection', (ws, req) => {
+  if (verifyWorkbenchUiSecret(req.headers['x-cortex-ui-secret'])) {
+    connectAuthenticatedSocket(ws, req);
+    return;
+  }
+  const timer = setTimeout(() => ws.close(1008, 'authentication timeout'), 5000);
+  timer.unref?.();
+  ws.once('close', () => clearTimeout(timer));
+  ws.once('message', (data, isBinary) => {
+    clearTimeout(timer);
+    let auth;
+    try { if (!isBinary && data.length <= 1024) auth = JSON.parse(data.toString()); } catch {}
+    if (auth?.type !== 'auth' || !verifyWorkbenchUiSecret(auth.secret)) {
+      ws.close(1008, 'authentication required');
+      return;
+    }
+    ws.send(JSON.stringify({ type: 'auth_ok' }));
+    connectAuthenticatedSocket(ws, req);
+  });
+});
+
+function connectAuthenticatedSocket(ws, req) {
   console.log(`[Cortex Core] 客户端已连接: ${req.socket.remoteAddress}`);
   const routeBotId = new URL(req.url, 'http://localhost').searchParams.get('bot');
   let directChat = null;
@@ -14766,6 +14916,7 @@ wss.on('connection', (ws, req) => {
       P\u0049_CODING_AGENT_DIR: currentProfile.agentDir,
     };
     delete runEnv.CORTEX_WORKBENCH_UI_SECRET;
+    delete runEnv.CORTEX_INTERNAL_TOOL_TOKEN;
     if (modelConfig?.apiKey) runEnv['CORTEX_PROVIDER_KEY'] = modelConfig.apiKey;
     // Named-profile API-key overrides live in the profile state; parity with
     // the shared auth file requires exposing them to the engine child as env.
@@ -14834,6 +14985,12 @@ wss.on('connection', (ws, req) => {
       runEnv.CORTEX_WORKBENCH_BROWSER_URL = `http://127.0.0.1:${PORT}/api/workbench/browser`;
     }
     let child;
+    const internalLease = issueInternalToolLease(() => coreProcess === child ? {
+      profileId: currentProfile.id, sessionId: currentUiSessionId || '', cwd: currentWorkspaceDir, runId: String(turnCapabilities?.runId || ''), kanban: null,
+      planning: () => isSessionPlanning(currentUiSessionId || '', currentProfile.id, currentProfile),
+      readOnly: () => Boolean(turnCapabilities?.readOnly || ['read_only'].includes(readProfileSettings(currentProfile.stateDir).boundary?.toolMode)),
+    } : null);
+    runEnv.CORTEX_INTERNAL_TOOL_TOKEN = internalLease.token;
     const lease = capabilities.issue(() =>
       coreProcess === child && isRunning && !turnAbortController?.signal.aborted ? turnCapabilities : null
     );
@@ -14848,6 +15005,7 @@ wss.on('connection', (ws, req) => {
       });
     } catch (error) {
       lease.revoke();
+      internalLease.revoke();
       releaseCurrentProfileLock();
       sendEvent({ type: 'error', message: `无法启动核心引擎: ${error.message}` });
       return;
@@ -14855,6 +15013,8 @@ wss.on('connection', (ws, req) => {
     coreProcess = child;
     engineApprovalMode = approvalMode;
     child.once('close', lease.revoke);
+    child.once('close', internalLease.revoke);
+    child.once('error', internalLease.revoke);
     coreWorkspaceDir = currentWorkspaceDir;
     if (runEnv.CORTEX_WORKBENCH_BROWSER_TOKEN) {
       workbenchEngineScopes.set(browserToken, () =>
@@ -16991,7 +17151,7 @@ wss.on('connection', (ws, req) => {
       rootDir: currentWorkspaceDir,
     },
   });
-});
+}
 
 server.on('error', (error) => {
   if (error && error.code === 'EADDRINUSE') {
@@ -17002,6 +17162,7 @@ server.on('error', (error) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  publishWorkbenchUiSecret();
   // Only the instance that actually owns the port may recover interrupted
   // runs. A second app instance exits on EADDRINUSE and must not pause the
   // first instance's live runs.

@@ -1,3 +1,4 @@
+import { coreFetch, sendSocketAuth, forgetCoreSecret, registerCoreTarget } from './coreAuth';
 import { ensureDesktopCore, isDesktopCoreUrl, type CoreStartup } from './desktopCore';
 import { useChatStore } from '../store/useChatStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -31,6 +32,17 @@ import {
 
 /** Must match server/cortex-core.mjs /health.protocol. */
 const CORE_PROTOCOL = 2;
+const CORE_AUTH_PROTOCOL = 1;
+
+function coreHealthMismatch(health: any): string | null {
+  if (health?.protocol !== CORE_PROTOCOL) {
+    return `检测到不匹配的 Cortex Core（协议 ${health?.protocol ?? '缺失'}）。请升级或启动与当前应用匹配的 Core。`;
+  }
+  if (health?.authProtocol !== CORE_AUTH_PROTOCOL) {
+    return `检测到不匹配的 Cortex Core 认证协议（${health?.authProtocol ?? '缺失'}，需要 ${CORE_AUTH_PROTOCOL}）。请升级或启动与当前应用匹配的 Core。`;
+  }
+  return null;
+}
 
 const RUNS_API = 'http://127.0.0.1:8765/api/runs';
 
@@ -299,54 +311,49 @@ export class CortexEngineClient {
     }
     const startTime = performance.now();
     try {
+      registerCoreTarget(url);
       if (url.startsWith('ws://') || url.startsWith('wss://')) {
         // A stale core from an old App may still own 8765. CORS/WS would
         // connect fine but /api/runs and other new endpoints are missing.
+        let health: any = null;
         try {
           const healthUrl = new URL(url);
           healthUrl.protocol = healthUrl.protocol === 'wss:' ? 'https:' : 'http:';
           healthUrl.pathname = '/health';
           healthUrl.search = '';
-          const healthRes = await fetch(healthUrl.toString(), {
+          const healthRes = await coreFetch(healthUrl.toString(), {
             cache: 'no-store',
             signal: AbortSignal.timeout(3000),
           });
-          if (healthRes.ok) {
-            const health = await healthRes.json().catch(() => ({}));
-            if (health?.protocol !== CORE_PROTOCOL) {
-              return {
-                success: false,
-                error: `检测到旧版 Cortex Core（协议 ${health?.protocol ?? '缺失'}）。请完全退出旧版 Cortex 和后台 core 后重启。`,
-              };
-            }
-          }
+          if (healthRes.ok) health = (await healthRes.json().catch(() => ({}))) || {};
         } catch {
           // Core may still be starting; the WS attempt below handles it.
         }
-        return new Promise((resolve) => {
+        const mismatch = health !== null ? coreHealthMismatch(health) : null;
+        if (mismatch) return { success: false, error: mismatch };
+        return await new Promise((resolve) => {
           const testWs = new WebSocket(url);
-          const timeout = setTimeout(() => {
-            testWs.close();
-            resolve({ success: false, error: '连接超时 (5s)' });
-          }, 5000);
-
-          testWs.onopen = () => {
-            clearTimeout(timeout);
-            const latency = Math.round(performance.now() - startTime);
-            testWs.close();
-            resolve({ success: true, latencyMs: latency });
+          let authenticated = false;
+          const timeout = setTimeout(() => { testWs.close(); resolve({ success: false, error: '连接超时 (5s)' }); }, 5000);
+          testWs.onopen = () => { void sendSocketAuth(testWs, url).catch(() => { clearTimeout(timeout); testWs.close(); resolve({ success: false, error: '宿主身份不可用' }); }); };
+          testWs.onmessage = (event) => {
+            try {
+              if (JSON.parse(event.data).type !== 'auth_ok') return;
+              authenticated = true; clearTimeout(timeout); testWs.close(); resolve({ success: true, latencyMs: Math.round(performance.now() - startTime) });
+            } catch {}
           };
-
-          testWs.onerror = () => {
-            clearTimeout(timeout);
-            resolve({ success: false, error: '无法建立 WebSocket 连接' });
-          };
+          testWs.onerror = () => { clearTimeout(timeout); resolve({ success: false, error: '无法建立 WebSocket 连接' }); };
+          testWs.onclose = () => { if (!authenticated) forgetCoreSecret(url); clearTimeout(timeout); resolve({ success: false, error: '认证失败或连接已关闭' }); };
         });
       } else {
         // HTTP / SSE check
-        const resp = await fetch(url.replace('/events', '/health'), { method: 'GET', signal: AbortSignal.timeout(4000) });
+        const resp = await coreFetch(url.replace('/events', '/health'), { method: 'GET', signal: AbortSignal.timeout(4000) });
         const latency = Math.round(performance.now() - startTime);
-        return { success: resp.ok, latencyMs: latency };
+        if (!resp.ok) return { success: false, latencyMs: latency };
+        const health = await resp.json().catch(() => ({}));
+        const mismatch = coreHealthMismatch(health);
+        if (mismatch) return { success: false, error: mismatch };
+        return { success: true, latencyMs: latency };
       }
     } catch (err: any) {
       return { success: false, error: err.message || '网络连接失败' };
@@ -682,6 +689,7 @@ export class CortexEngineClient {
     workspacePath?: string,
     profileId: string = DEFAULT_PROFILE_ID
   ): Promise<SessionConnection> {
+    registerCoreTarget(serverUrl);
     if (isDesktopCoreUrl(serverUrl)) {
       const startup = await ensureDesktopCore();
       if (startup.state !== 'ready') throw new Error(startup.message);
@@ -692,6 +700,7 @@ export class CortexEngineClient {
     const existing = this.connections.get(sessionId);
     if (existing && !existing.superseded) {
       if (existing.key === key) {
+        if (existing.connectPromise) return existing.connectPromise;
         if (existing.ws.readyState === WebSocket.OPEN) return existing;
         // Prewarm and overlapping same-key prompts must join the in-flight
         // connection. Replacing it strands the first caller's callbacks.
@@ -743,27 +752,26 @@ export class CortexEngineClient {
       }, 8000);
 
       ws.onopen = () => {
-        if (settled) return;
-        if (conn.superseded || this.connections.get(sessionId) !== conn) {
-          try {
-            ws.close();
-          } catch {}
-          return;
-        }
-        conn.rejectConnect = null;
-        settled = true;
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        useSettingsStore.getState().setCoreBridgeConnected(true);
-        resolve(conn);
+        void sendSocketAuth(ws, serverUrl).catch(() => {
+          conn.rejectConnect?.(new Error('宿主身份不可用'));
+          ws.close();
+        });
       };
 
       ws.onmessage = (event) => {
-        // A retired socket can still deliver queued frames. They belong to no
-        // current conversation stream.
         if (conn.superseded || this.connections.get(sessionId) !== conn) return;
+        if (!settled) {
+          try {
+            if (JSON.parse(event.data).type !== 'auth_ok') return;
+          } catch { return; }
+          conn.rejectConnect = null;
+          settled = true;
+          conn.connectPromise = null;
+          if (timer) { clearTimeout(timer); timer = null; }
+          useSettingsStore.getState().setCoreBridgeConnected(true);
+          resolve(conn);
+          return;
+        }
         this.handleSocketMessage(event, conn);
       };
 
@@ -785,6 +793,7 @@ export class CortexEngineClient {
       };
 
       ws.onclose = () => {
+        if (!settled) forgetCoreSecret(serverUrl);
         const wasCurrent =
           !conn.superseded && this.connections.get(sessionId) === conn;
         if (wasCurrent) this.connections.delete(sessionId);
@@ -1196,7 +1205,6 @@ export class CortexEngineClient {
           model: {
             provider: activeModel.provider,
             modelId: activeModel.modelId,
-            apiKey: activeModel.apiKey,
             baseUrl: activeModel.baseUrl,
           },
         })
@@ -1312,7 +1320,7 @@ export class CortexEngineClient {
     // the user switches profile while this request is in flight.
     const profileId =
       useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
-    const response = await fetch(runApiUrl('', profileId), {
+    const response = await coreFetch(runApiUrl('', profileId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1376,7 +1384,7 @@ export class CortexEngineClient {
     // planning transition onto another profile.
     const profileId =
       useProfileStore.getState().currentProfileId || DEFAULT_PROFILE_ID;
-    const response = await fetch(runApiUrl('/planning-mode', profileId), {
+    const response = await coreFetch(runApiUrl('/planning-mode', profileId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1470,7 +1478,7 @@ export class CortexEngineClient {
       .replace(/^wss:/, 'https:')
       .replace(/^ws:/, 'http:')
       .replace(/\/agent\/?$/, '');
-    const res = await fetch(`${base}/api/commands`);
+    const res = await coreFetch(`${base}/api/commands`);
     if (!res.ok) throw new Error('无法读取 Cortex 命令列表');
     const data = await res.json();
     return data.commands || [];
@@ -1663,7 +1671,6 @@ export class CortexEngineClient {
                   name: activeModel.name,
                   provider: activeModel.provider,
                   modelId: activeModel.modelId,
-                  apiKey: activeModel.apiKey,
                   baseUrl: activeModel.baseUrl,
                 }
               : undefined,

@@ -22,6 +22,7 @@
  * 8. Refusals settle explicitly as `failed`, never fake-succeed, and never loop infinitely.
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -505,6 +506,7 @@ rl.on('line', async (line) => {
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
   const core = spawn(process.execPath, [CORE_PATH], {
     cwd: defaultWs,
     env: {
@@ -565,7 +567,7 @@ rl.on('line', async (line) => {
     );
 
     // 3. Open WS client
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const events = [];
     ws.on('message', (raw) => { try { events.push(JSON.parse(raw.toString())); } catch {} });
     await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });

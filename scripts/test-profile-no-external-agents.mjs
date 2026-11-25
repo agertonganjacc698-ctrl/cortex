@@ -13,6 +13,7 @@
  * 5. Main Agent (`default`) and authorized independent external Bot (`bot.source.kind === 'external'`) preservation
  */
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,7 +67,9 @@ async function waitForHealth(baseUrl, timeoutMs = 15000) {
 }
 
 async function apiJson(baseUrl, pathname, { method = 'GET', body = null, headers = {} } = {}) {
-  const res = await fetch(`${baseUrl}${pathname}`, {
+  // Agent POST uses its own scoped lease; never add a host credential to bypass probes.
+  const send = method === 'POST' && pathname.split('?')[0] === '/api/workbench/agents' ? globalThis.fetch : fetch;
+  const res = await send(`${baseUrl}${pathname}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -543,6 +546,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
   const mockAcpPath = createMockAcpAdapter(tmpHome, spawnLogPath);
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmpHome);
 
   const defaultWs = path.join(tmpHome, 'default-workspace');
   fs.mkdirSync(defaultWs, { recursive: true });
@@ -560,6 +564,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     env: {
       ...process.env,
       HOME: tmpHome,
+      CORTEX_DEV_UI_ORIGIN: 'http://localhost:1420',
       USERPROFILE: tmpHome,
       PORT: String(port),
       CORTEX_PORT: String(port),
@@ -679,7 +684,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
       }
     );
     assert.equal(directHttpBypassAlpha.status, 401, `unauthenticated /api/workbench/agents on alpha must be 401: ${directHttpBypassAlpha.text}`);
-    assert.equal(directHttpBypassAlpha.json.code, 'WORKBENCH_AGENT_AUTH_REQUIRED');
+    assert.equal(directHttpBypassAlpha.json.code, 'HOST_AUTH_REQUIRED');
 
     const directHttpSpoofDefault = await apiJson(
       baseUrl,
@@ -789,7 +794,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     assert.equal(spawnCount(), 0, 'external adapter MUST NOT have been spawned after all bypass/unauth checks');
 
     // 6. Direct WS chat on alpha (dutyEnforcementEnabled=false) -> capability endpoint rejects delegate & list, adapter NOT spawned
-    ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws = new WebSocket(`ws://127.0.0.1:${port}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const events = [];
     ws.on('message', (raw) => {
       try { events.push(JSON.parse(raw.toString())); } catch {}
@@ -878,7 +883,7 @@ test('E2E isolated Core: Profile cannot start external agents (direct/HTTP/Goal)
     assert.equal(bindBot.ok, true, bindBot.text);
     const botSessionId = createBot.json.chat?.sessionId || `bot-${botId}`;
 
-    const botWs = new WebSocket(`ws://127.0.0.1:${port}/?bot=${encodeURIComponent(botId)}`);
+    const botWs = new WebSocket(`ws://127.0.0.1:${port}/?bot=${encodeURIComponent(botId)}`, testCoreWsOptions(`ws://127.0.0.1:${port}`));
     const botEvents = [];
     botWs.on('message', (raw) => {
       try { botEvents.push(JSON.parse(raw.toString())); } catch {}

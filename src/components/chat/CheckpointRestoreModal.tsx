@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useEffect, useMemo, useState } from 'react';
 import { withProfileParam } from '../../lib/profiles';
 import { fileBasename, fileChangeKindLabel } from '../../lib/turnDeliverables';
@@ -110,7 +111,7 @@ export const CheckpointRestoreModal: React.FC<CheckpointRestoreModalProps> = ({
     setForceConflicts(false);
     setExpandedDiffs(new Set());
 
-    fetch(`${coreHttpBase}${withProfileParam('/api/checkpoints/preview', profileId)}`, {
+    coreFetch(`${coreHttpBase}${withProfileParam('/api/checkpoints/preview', profileId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profile: profileId, sessionId, checkpointId }),
@@ -191,7 +192,7 @@ export const CheckpointRestoreModal: React.FC<CheckpointRestoreModalProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch(`${coreHttpBase}${withProfileParam('/api/checkpoints/restore', profileId)}`, {
+      const res = await coreFetch(`${coreHttpBase}${withProfileParam('/api/checkpoints/restore', profileId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

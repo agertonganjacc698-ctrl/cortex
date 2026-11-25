@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import { canonicalBotChatId } from './bots';
 import { useChatStore, flushChatStatePersistence } from '../store/useChatStore';
 import { useProfileStore } from '../store/useProfileStore';
@@ -63,7 +64,7 @@ function putConversations(save: PendingSave, keepalive = false): Promise<Respons
   const deletedSessions: Record<string, number> = {};
   const now = Date.now();
   for (const id of save.deletedIds) deletedSessions[id] = now;
-  return fetch(`${BRIDGE}/api/conversations`, {
+  return coreFetch(`${BRIDGE}/api/conversations`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -81,7 +82,7 @@ export async function persistProjectChatRemoval(projectId: string, profileId: st
   if (!started || hydratedProfileId !== profileId) {
     throw new Error('聊天记录尚未加载，请稍后重试。');
   }
-  const response = await fetch(`${BRIDGE}/api/conversations`, {
+  const response = await coreFetch(`${BRIDGE}/api/conversations`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ profile: profileId, sessions: [], deleteProjectId: projectId }),
@@ -113,7 +114,7 @@ async function loadFromDisk(options: { replace?: boolean } = {}) {
   const requestSeq = ++loadSeq;
 
   try {
-    const res = await fetch(conversationsUrl(profileId), { cache: 'no-store' });
+    const res = await coreFetch(conversationsUrl(profileId), { cache: 'no-store' });
     if (!res.ok) throw new Error(`conversations HTTP ${res.status}`);
     const data = await res.json();
 

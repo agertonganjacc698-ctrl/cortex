@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import React, { useState } from 'react';
 import { withProfileParam } from '../../lib/profiles';
@@ -131,7 +132,7 @@ export const SupervisionPanel: React.FC<SupervisionPanelProps> = ({
     setFeedback(null);
     try {
       const secret = await handoffHostSecret();
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase()}${withProfileParam('/api/handoffs/answer', profileId)}`,
         {
           method: 'POST',
@@ -166,7 +167,7 @@ export const SupervisionPanel: React.FC<SupervisionPanelProps> = ({
     setFeedback(null);
     try {
       const secret = await handoffHostSecret();
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase()}${withProfileParam('/api/handoffs/review', profileId)}`,
         {
           method: 'POST',

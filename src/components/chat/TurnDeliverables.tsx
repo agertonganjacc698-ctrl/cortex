@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PROFILE_ID } from '../../lib/profiles';
 import {
@@ -418,7 +419,7 @@ export const TurnDeliverables: React.FC<TurnDeliverablesProps> = ({
   const openSystemFile = async (artifact: MessageArtifact, reveal: boolean) => {
     setFeedback(null);
     try {
-      const response = await fetch(`${coreHttpBase()}/api/open-finder`, {
+      const response = await coreFetch(`${coreHttpBase()}/api/open-finder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: artifact.path, reveal }),

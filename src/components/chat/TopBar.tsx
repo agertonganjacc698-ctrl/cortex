@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { handleWindowDrag, handleWindowDoubleClick } from '../../lib/windowDrag';
@@ -49,7 +50,7 @@ export const TopBar: React.FC = () => {
   const loadSupervision = React.useCallback(async () => {
     const profileSnapshot = currentProfileId;
     try {
-      const res = await fetch(
+      const res = await coreFetch(
         `${coreHttpBase()}${withProfileParam('/api/supervision', profileSnapshot)}`,
         { cache: 'no-store' }
       );

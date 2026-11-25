@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 // Cortex Bot Mode API client.
 //
 // The Bot directory is shared across Profiles. Each room belongs to the
@@ -481,7 +482,7 @@ async function readJson(response: Response): Promise<any> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${BRIDGE_BASE}${path.replace(/^\/api\//, '/api/bot-manager/')}`, {
+    response = await coreFetch(`${BRIDGE_BASE}${path.replace(/^\/api\//, '/api/bot-manager/')}`, {
       cache: 'no-store',
       ...(init || {}),
     });

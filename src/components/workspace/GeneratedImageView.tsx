@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useEffect, useState } from 'react';
 import { WORKBENCH_HEADERS, workbenchError } from '../../lib/workbench';
 
@@ -6,7 +7,7 @@ export function GeneratedImageView({ src, label }: { src: string; label: string 
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;
-    fetch(src, { headers: WORKBENCH_HEADERS, signal: controller.signal })
+    coreFetch(src, { headers: WORKBENCH_HEADERS, signal: controller.signal })
       .then(async (response) => {
         if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) throw new Error('无法读取这张图片');
         const content = await response.blob();

@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkspaceStore, DEFAULT_PROJECT_ID } from '../../store/useWorkspaceStore';
@@ -43,7 +44,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
   const handlePickLocalFolder = async () => {
     setShowAddMenu(false);
     try {
-      const response = await fetch('http://127.0.0.1:8765/api/pick-folder', { method: 'POST' });
+      const response = await coreFetch('http://127.0.0.1:8765/api/pick-folder', { method: 'POST' });
       const data = await response.json();
       if (data.path) {
         setSelectedFolder(data.path);
@@ -62,7 +63,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       // No folder picked: ask the bridge to create a dedicated folder on the
       // Desktop so the project never falls back to the cortex workspace.
       try {
-        const res = await fetch('http://127.0.0.1:8765/api/projects/create', {
+        const res = await coreFetch('http://127.0.0.1:8765/api/projects/create', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: finalName }),
@@ -78,7 +79,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     let folderKind: 'code' | 'work' | undefined;
     if (folderPath) {
       try {
-        const res = await fetch('http://127.0.0.1:8765/api/folder/kind', {
+        const res = await coreFetch('http://127.0.0.1:8765/api/folder/kind', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: folderPath }),

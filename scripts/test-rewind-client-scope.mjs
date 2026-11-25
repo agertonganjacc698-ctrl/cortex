@@ -58,6 +58,9 @@ registerHooks({
       clear: () => { values.clear(); },
     },
   });
+  globalThis.window = Object.assign(new EventTarget(), { location: { href: 'http://localhost:1420/', origin: 'http://localhost:1420' }, prompt: () => 'a'.repeat(64), localStorage: globalThis.localStorage, sessionStorage: globalThis.localStorage });
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
 }
 
 // Node 26 exposes a storage placeholder that is unavailable without a backing
@@ -91,7 +94,9 @@ class FakeWebSocket {
   }
 
   send(payload) {
-    this.sent.push(JSON.parse(String(payload)));
+    const frame = JSON.parse(String(payload));
+    this.sent.push(frame);
+    if (frame.type === 'auth') queueMicrotask(() => { if (this.readyState === FakeWebSocket.OPEN) this.receive({ type: 'auth_ok' }); });
   }
 
   close() {
@@ -156,6 +161,8 @@ async function connect(engine, sessionId, profileId = DEFAULT_PROFILE) {
   const socket = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
   assert.ok(socket, 'ensureSocket should create a synthetic socket synchronously');
   socket.open();
+  await flush();
+  assert.equal(socket.sent.filter(frame => frame.type === 'auth').length, 1);
   return { conn: await opening, socket };
 }
 

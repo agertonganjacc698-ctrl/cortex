@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 import type {
   GoalDelegationRecord,
   GoalSubagentRecord,
@@ -732,30 +733,25 @@ export function subscribeGoalEventStream({
   sessionId,
   onLifecycleEvent,
 }: GoalEventSubscriptionOptions): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
-    return () => {};
-  }
+  if (typeof window === 'undefined') return () => {};
   const normalizedProfile = profileId || DEFAULT_PROFILE_ID;
   const scopeKey = `${normalizedProfile}\u0000${sessionId}`;
   let disposed = false;
-  let source: EventSource | null = null;
+  let current: AbortController | null = null;
   let reconnectTimer: number | null = null;
 
   const connect = () => {
     if (disposed) return;
     const afterSeq = scopeLastSeq.get(scopeKey) || 0;
-    const base = `${BRIDGE}/api/runs/events?sessionId=${encodeURIComponent(
-      sessionId
-    )}&afterSeq=${encodeURIComponent(String(afterSeq))}`;
+    const base = `${BRIDGE}/api/runs/events?sessionId=${encodeURIComponent(sessionId)}&afterSeq=${encodeURIComponent(String(afterSeq))}`;
     const url = withProfileParam(base, normalizedProfile);
-    const es = new EventSource(url);
-    source = es;
-
-    es.addEventListener('run_event', (rawEvent: MessageEvent) => {
-      if (disposed || source !== es) return;
+    const controller = new AbortController();
+    current = controller;
+    const handleEvent = (data: string) => {
+      if (disposed || current !== controller) return;
       let parsed: RunStreamEvent;
       try {
-        parsed = JSON.parse(rawEvent.data);
+        parsed = JSON.parse(data);
       } catch {
         return;
       }
@@ -777,21 +773,39 @@ export function subscribeGoalEventStream({
         onLifecycleEvent?.(parsed);
         useGoalRunStore.getState().refresh();
       }
-    });
-
-    es.onerror = () => {
-      if (disposed || source !== es) return;
-      try {
-        es.close();
-      } catch {}
-      source = null;
-      if (reconnectTimer === null) {
-        reconnectTimer = window.setTimeout(() => {
-          reconnectTimer = null;
-          connect();
-        }, 1500);
-      }
     };
+    void (async () => {
+      try {
+        const response = await coreFetch(url, { signal: controller.signal, cache: 'no-store', headers: { Accept: 'text/event-stream' } });
+        if (!response.ok || !response.body) throw new Error('事件流不可用');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let eventType = '';
+        let dataLines: string[] = [];
+        while (!disposed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let newline: number;
+          while ((newline = buffer.indexOf('\n')) !== -1) {
+            let line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            if (line.endsWith('\r')) line = line.slice(0, -1);
+            if (!line) {
+              if (eventType === 'run_event') handleEvent(dataLines.join('\n'));
+              eventType = ''; dataLines = [];
+            } else if (line.startsWith('event:')) eventType = line.slice(6).replace(/^ /, '');
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+          }
+        }
+      } catch {} finally {
+        if (!disposed && current === controller && reconnectTimer === null) {
+          current = null;
+          reconnectTimer = window.setTimeout(() => { reconnectTimer = null; connect(); }, 1500);
+        }
+      }
+    })();
   };
 
   connect();
@@ -802,11 +816,7 @@ export function subscribeGoalEventStream({
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
-    if (source) {
-      try {
-        source.close();
-      } catch {}
-      source = null;
-    }
+    current?.abort();
+    current = null;
   };
 }

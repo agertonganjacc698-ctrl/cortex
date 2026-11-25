@@ -1,5 +1,8 @@
+2026-11-26 F01 代码工程范围由总控接受：最终 verify:core 708/708、构建/Rust 通过，见 [总控报告](reports/F01-control-review.md)。原生/CSP 页面与子窗口未验，F02/F03 未完成，P0 未关闭。F02/F04 已只读盘点，下一步固定 F01 提交并按卡实施；仍由总控单写共享文档与 Git。
+
 # Cortex 当前接手交接
 
+2026-11-26 最新执行授权：用户要求按清单开始第一阶段，从 [F01](tasks/F01-control-plane-auth.md) 按依赖分工实施，由总控审计验收。当前分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划基线本地提交 `7d74051`。执行看 STATE 与 F01 卡；以下 ASSESS 记录是已完成的前序规划，不能把“仅出清单”当成当前限制。
 2026-11-26（Asia/Shanghai）· 最新为 [ASSESS-02](tasks/ASSESS-02-checklist-alignment.md)：用户参考清单已逐项对照，Q1–Q4 范围与颗粒度已确认，[最终执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 和[对照记录](reports/ASSESS-02-checklist-comparison.md) 已保存。文档 review_ready，F01–F17 均未实施/派发。产品输入仍为已合并 PR #3 的 `36f8b8c`，分析分支只改文档，未提交推送。ASSESS-01 的控制面 P0 仍优先，旧 R01/R02 继续有效；本轮不是业务或整版上线验收。
 
 ## 先读与生效边界

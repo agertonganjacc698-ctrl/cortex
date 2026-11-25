@@ -1,3 +1,4 @@
+import { coreFetch } from './coreAuth';
 export const WORKBENCH_BASE = 'http://127.0.0.1:8765';
 export const WORKBENCH_PROTOCOL = 1;
 export const WORKBENCH_HEADERS = { 'X-Cortex-Workbench': '1' };
@@ -132,7 +133,7 @@ export function workbenchPageSaveBody(page: { path: string; revision: string }, 
 }
 
 export function readWorkbenchContext(scope: WorkbenchScope, signal: AbortSignal) {
-  return fetch(`${WORKBENCH_BASE}/api/workbench/context?${workbenchQuery(scope)}`, {
+  return coreFetch(`${WORKBENCH_BASE}/api/workbench/context?${workbenchQuery(scope)}`, {
     headers: WORKBENCH_HEADERS,
     cache: 'no-store',
     signal,

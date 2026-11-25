@@ -18,6 +18,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { registerTestCore, testCoreFetch as fetch, testCoreWsOptions } from './test-support/core-auth.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -86,7 +87,7 @@ async function apiJson(baseUrl, pathname, { method = 'GET', body = null, headers
 
 function openWs(wsUrl) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(wsUrl, testCoreWsOptions(wsUrl));
     const events = [];
     const waiters = [];
     ws.on('message', (raw) => {
@@ -555,6 +556,7 @@ test('E2E isolated Core: unified duty admission (direct + handoff), host blockin
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  registerTestCore(baseUrl, tmp);
   const wsUrl = `ws://127.0.0.1:${port}/agent`;
 
   let logs = '';

@@ -1,3 +1,4 @@
+import { coreFetch } from '../../lib/coreAuth';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   capabilitySettings, connectionAction, listConnections, saveCapabilitySettings, scanLocalConnections,
@@ -287,7 +288,7 @@ export function AgentConnectionSettings() {
     setPickingProjects(true);
     setError('');
     try {
-      const response = await fetch('http://127.0.0.1:8765/api/pick-folder', {
+      const response = await coreFetch('http://127.0.0.1:8765/api/pick-folder', {
         method: 'POST',
       });
       const data = await response.json().catch(() => null);
