@@ -23,3 +23,11 @@
 - 推送前：本地分支 `codex/github-engineering`，HEAD `c8a8d67e13f349d432dc45b0ebb29d5b692ca116`，工作区干净；GitHub 读回 owner 为指定账号、`private=true`，远端分支列表为空。
 - 新增本地 `origin` 指向 `https://github.com/agertonganjacc698-ctrl/cortex.git`。执行 `git push origin c8a8d67e13f349d432dc45b0ebb29d5b692ca116:refs/heads/main`，退出码 1；GitHub 拒绝 OAuth App 创建或更新 `.github/workflows/ci.yml`，原因是缺少 `workflow` scope。未强推、未移除工作流。
 - 已启动 `gh auth refresh -h github.com -s workflow` 标准设备授权流程，终端会话 32318 等待授权；一次性设备码未写入报告。获授权后应核对授权、重新确认远端私有与分支状态，再重试指定提交推送和读回；Actions 尚无可报告的运行结果。
+
+## 授权完成、推送与远端门禁
+
+- 原设备授权会话 32318 以退出码 0 完成；`gh auth status` 显示 `workflow` scope。推送前确认活动分支 `codex/github-engineering`，HEAD `bc6f2bfc0223be3688ac7a5d0618987f25297422`，工作区干净；仓库 owner 正确、`private=true`，远端无分支。
+- `git push origin bc6f2bfc0223be3688ac7a5d0618987f25297422:refs/heads/main` 退出码 0；独立读回远端 main SHA 与该提交相同，仓库仍 `private=true`。
+- [Actions run 45656801531](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45656801531) 对同一 SHA 执行，状态 `completed`、结论 `success`；`ci-gate` job 139355551636 成功，包含运行时准备、前端构建及 `verify:core`。GitHub 注记固定版本 actions 以 Node.js 24 运行、其 Node.js 20 声明已弃用；本次未因此失败。
+- CI 成功后读过 `.cache/github-runtime-ci/branch-protection-request.json`，按请求一次 PUT main protection，退出码 1、HTTP 403：`Upgrade to GitHub Pro or make this repository public to enable this feature.` 未升级套餐或改为公开，也未重试。独立读取 main 返回 `protected=false`；严格 ci-gate、PR 及禁止强推/删除均未由 GitHub 强制。当前只能依靠人工 PR 和绿 CI 约束，不能称保护已接入。
+- 报告编写前观察到总控并行修改 `docs/ai/STATE.md`，本窗口未修改该文件；本报告未提交。无遗留本窗口持续进程。远端 CI 通过不代表产品候选验收或用户签收。
