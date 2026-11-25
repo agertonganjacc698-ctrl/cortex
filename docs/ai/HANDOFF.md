@@ -1,6 +1,6 @@
 # Cortex 当前接手交接
 
-2026-11-26（Asia/Shanghai）· 私有 GitHub 与基础 CI 已接入；下一项是 V01 当前内容与原生构建输入核验。当前状态看 [STATE](STATE.md)，已验证的工程结果见 [远端核验](reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。
+2026-11-26（Asia/Shanghai）· 私有 GitHub 与基础 CI 已接入；当前执行 BRAND-01 Cortex 自有命名收口，随后是 V01 内容与原生构建输入核验。当前状态看 [STATE](STATE.md)，已验证的工程结果见 [远端核验](reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。
 
 ## 先读与生效边界
 
@@ -12,6 +12,8 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 - Bot 按已安排任务工作，手动启动，有有效任务才在 App 退出后保留后台；按成果类型验收。工程接入不等于产品签收。
 
 ## GitHub 真实状态
+
+当前品牌任务：用户确认 D013，仅改 Cortex 自有命名，继续复用底层。任务卡见 [BRAND-01](tasks/BRAND-01-cortex-naming.md)，来源及命名边界见 [运行时来源说明](../RUNTIME-PROVENANCE.md)。代码由 cortex_branding_code（6.1 Terra High）单一写入，公共文档由总控维护；本地测试不替代远端构建或桌面验收。
 
 | 项目 | 当前证据 |
 | --- | --- |
@@ -26,17 +28,18 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 
 ## 下一步
 
-1. 完成本轮工程文档 PR 的最新提交 CI 和合并检查；本地 main 快进同步最新 origin/main。不能推送接管前旧 main，也不强推覆盖。接手先 `git status` / 核对 HEAD 与远端。
+1. BRAND-01 已完成本地实现及审查，见 [执行记录](reports/BRAND-01-2026-11-26.md)；完成其 PR 的最新提交 CI 和合并检查，再将本地 main 快进同步最新 origin/main。此前工程文档 PR #1 已合并为 e5e1716。不能推送接管前旧 main，也不强推覆盖。接手先 `git status` / 核对 HEAD 与远端。
 2. 从最新 main 建 `codex/<task>-<name>` 分支领取 [V01](tasks/V01-baseline.md)，复用已建立的源码基线、runtime 准备及构建证据，补完整原生资源与候选输入核验；不重复引入平台或替换运行框架。
 3. 根据 V01 的实际内容输入分派 V02–V05；真实模型、桌面副作用与候选安装按具体任务范围执行。每个断点给复现、最小修复和复验标准，按范围估工期。
 4. 工程 Backlog：后续工具链维护时更新发出 Node.js 20 弃用警告的固定 Action SHA；本次 runner 已用 Node.js 24 运行且通过，与应用 Node 26 工具链分开。
 
 ## 输入、产物与回退
 
-仓库 `/Users/zy/Desktop/cortex`。首次基线保存了接管前未提交产品源码和 runtime；本轮只增加工程配置、runtime CI 准备、修正三个旧测试并更新文档，不声称全部产品代码本轮新写。实际改动见 [本地接管记录](reports/ENG-GITHUB-2026-11-26.md)。
+仓库 `/Users/zy/Desktop/cortex`。首次基线保存了接管前未提交产品源码和 runtime；此前工程接入增加配置、runtime CI 准备、修正三个旧测试并更新文档，不声称全部产品代码本轮新写。工程改动见 [本地接管记录](reports/ENG-GITHUB-2026-11-26.md)；本次 BRAND-01 仅统一自有命名、开发入口及当前文档，不替换底层。
 
 - `.cache/engineering-integration-20261125-08a09d45/`：源码归档、manifest、原 Git bundle/状态；deferred-platforms 保存本轮撤回的云平台草稿。
 - `.cache/github-runtime-ci/`：隔离副本、下载、构建/测试日志、输入清单、排除的 fixture 副本及分支保护请求；原始附件仍在本机 sources，未上传。
+- `/tmp/cortex-brand-01-4DJpwC/`：本次命名调整的隔离核心测试副本与日志；它不是完整桌面候选。旧缓存路径保留，当前构建入口为 `scripts/build-cortex-runtime.mjs`，详见 [来源与入口映射](../RUNTIME-PROVENANCE.md)。
 - 当前无持续本地测试服务或授权等待进程。云端 CI 的进度看对应 run；不把已结束的执行窗口列为仍运行。
 - 没有清理用户缓存、聊天或旧构建，未停止用户服务、替换安装包或调用真实模型。清理仍需用户另行同意。
 

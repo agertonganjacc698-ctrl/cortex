@@ -613,7 +613,7 @@ test('the extension registers run_staged_workflow only in the main untyped cohor
       else process.env[key] = values[key];
     }
   };
-  const makePi = () => {
+  const makeEngine = () => {
     const tools = [];
     return { tools, registerTool: (tool) => tools.push(tool), on: () => {} };
   };
@@ -623,7 +623,7 @@ test('the extension registers run_staged_workflow only in the main untyped cohor
       CORTEX_CAPABILITY_TOKEN: 'capability-token',
       CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
     });
-    const main = makePi();
+    const main = makeEngine();
     registerCapabilities(main);
     const names = main.tools.map((tool) => tool.name);
     for (const name of ['publish_artifact', 'list_external_agents', 'delegate_agent', 'generate_image']) {
@@ -678,9 +678,9 @@ test('the extension registers run_staged_workflow only in the main untyped cohor
         CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
         CORTEX_CAPABILITY_KIND: kind,
       });
-      const pi = makePi();
-      registerCapabilities(pi);
-      assert.equal(pi.tools.some((entry) => entry.name === 'run_staged_workflow'), false, `kind ${kind} must not register the workflow tool`);
+      const engine = makeEngine();
+      registerCapabilities(engine);
+      assert.equal(engine.tools.some((entry) => entry.name === 'run_staged_workflow'), false, `kind ${kind} must not register the workflow tool`);
     }
 
     setEnv({
@@ -688,7 +688,7 @@ test('the extension registers run_staged_workflow only in the main untyped cohor
       CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
       CORTEX_SUBAGENT: '1',
     });
-    const subagent = makePi();
+    const subagent = makeEngine();
     registerCapabilities(subagent);
     assert.equal(subagent.tools.length, 0, 'child subagents get no capability tools');
   } finally {

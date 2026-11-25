@@ -1,10 +1,10 @@
 import { Type } from 'typebox';
 
-export default function registerWorkspaceBrowser(pi) {
+export default function registerWorkspaceBrowser(engine) {
   const token = process.env.CORTEX_WORKBENCH_BROWSER_TOKEN;
   const base = process.env.CORTEX_WORKBENCH_BROWSER_URL;
   if (!token || !base || process.env.CORTEX_SUBAGENT === '1') return;
-  pi.registerTool({
+  engine.registerTool({
     name: 'workspace_browser',
     label: '工作区浏览器',
     description: 'Open and inspect the user-authorized local development page in the visible Cortex workspace. Can click a CSS selector, scroll, or save a screenshot. Operates only on local development pages.',

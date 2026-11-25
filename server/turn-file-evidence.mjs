@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
  * Per-turn file evidence for Cortex completion reports.
  *
  * This module is deliberately complete (not an excerpt): Core wires it into a
- * turn-scoped capability scope, the Pi capability extension sends bounded
+ * turn-scoped capability scope, the Cortex capability extension sends bounded
  * before/after observations for named write/edit tools, and Core finalizes the
  * ledger once immediately before the terminal done event.
  *

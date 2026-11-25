@@ -739,7 +739,7 @@ test('the extension exposes optional task Profile ids and a read-only choices to
       else process.env[key] = values[key];
     }
   };
-  const makePi = () => {
+  const makeEngine = () => {
     const tools = [];
     return { tools, registerTool: (tool) => tools.push(tool), on: () => {} };
   };
@@ -749,7 +749,7 @@ test('the extension exposes optional task Profile ids and a read-only choices to
       CORTEX_CAPABILITY_TOKEN: 'capability-token',
       CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
     });
-    const main = makePi();
+    const main = makeEngine();
     registerCapabilities(main);
     const names = main.tools.map((tool) => tool.name);
     assert.equal(names.filter((name) => name === 'list_workflow_profiles').length, 1);
@@ -800,10 +800,10 @@ test('the extension exposes optional task Profile ids and a read-only choices to
         CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
         CORTEX_CAPABILITY_KIND: kind,
       });
-      const pi = makePi();
-      registerCapabilities(pi);
-      assert.equal(pi.tools.some((entry) => entry.name === 'list_workflow_profiles'), false, kind);
-      assert.equal(pi.tools.some((entry) => entry.name === 'run_staged_workflow'), false, kind);
+      const engine = makeEngine();
+      registerCapabilities(engine);
+      assert.equal(engine.tools.some((entry) => entry.name === 'list_workflow_profiles'), false, kind);
+      assert.equal(engine.tools.some((entry) => entry.name === 'run_staged_workflow'), false, kind);
     }
 
     setEnv({
@@ -811,7 +811,7 @@ test('the extension exposes optional task Profile ids and a read-only choices to
       CORTEX_CAPABILITY_URL: 'http://127.0.0.1:9/api/workbench/capabilities/tool',
       CORTEX_SUBAGENT: '1',
     });
-    const subagent = makePi();
+    const subagent = makeEngine();
     registerCapabilities(subagent);
     assert.equal(subagent.tools.length, 0);
   } finally {

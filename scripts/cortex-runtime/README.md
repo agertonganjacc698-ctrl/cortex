@@ -1,4 +1,4 @@
-# Pinned Pi runtime build
+# Pinned Cortex runtime build
 
 Reproduces the ordinary upstream Pi runtime from `lock.json`, applies the
 approved Cortex patch, and publishes the RPC bundle consumed by
@@ -20,7 +20,7 @@ and must not be used to bypass desktop resource checks. The default `lock.json`
 continues to build the ordinary engine with its original in-memory guards.
 
 ```sh
-node scripts/build-pi-runtime.mjs --lock scripts/pi-runtime/context-lock.json \
+node scripts/build-cortex-runtime.mjs --lock scripts/cortex-runtime/context-lock.json \
   --out-dir /absolute/path/to/isolated-output
 ```
 
@@ -31,7 +31,7 @@ This subset is not evidence of desktop Core, packaged resources, or candidate
 parity; see `docs/ai/reports/PR2A2-runtime-inputs.md`.
 
 `desktop-flag-compat.patch` is a separate, type-only compatibility patch for
-the ignored candidate source snapshot whose unpatched
+the captured candidate source snapshot (now tracked in Git) whose unpatched
 `packages/coding-agent/src/core/extensions/loader.ts` SHA-256 is
 `4a42a4b546aede9d1bc42b4595818e2dcfe06bbfde9c0ffd598c031df4d4b34b`.
 The patch SHA-256 is
@@ -39,7 +39,7 @@ The patch SHA-256 is
 Apply it only to an isolated, verified copy of that source after checking both
 hashes and `git apply --check`. It keeps the existing runtime validation of
 flag defaults, including rejection of invalid types. It does not make the
-ignored source tree reproducible or update `lock.json`; the rest of the
+source tree reproducible or update `lock.json`; the rest of the
 remaining desktop source delta still needs pinned inputs.
 See `docs/ai/reports/PR2A-desktop-reproducibility.md` for the capture and
 verification limits.
@@ -47,34 +47,34 @@ verification limits.
 Pinned inputs:
 
 - Pi commit `c1d4b0ac3e35dc4eb1c5d00d90bf54003cf517c0` (Codeload tar.gz, sha256)
-- `scripts/pi-runtime/engine.patch` (sha256)
+- `scripts/cortex-runtime/engine.patch` (sha256)
 - `@earendil-works/pi-ai@1.5.2` npm tarball (sha512 SRI)
 
 Requirements: Node with built-in `fetch` (18+), `npm`, `git`, `tar`.
 
 ## Build
 
-Online (downloads into `.cache/pi-runtime` only after verification):
+Online (downloads into `.cache/cortex-runtime` only after verification):
 
 ```sh
-node scripts/build-pi-runtime.mjs
+node scripts/build-cortex-runtime.mjs
 ```
 
 Offline with explicit archives:
 
 ```sh
-node scripts/build-pi-runtime.mjs --offline \
+node scripts/build-cortex-runtime.mjs --offline \
   --source-archive /abs/path/pi-c1d4b0ac.tar.gz \
   --catalog-archive /abs/path/pi-ai-1.5.2.tgz \
   --cache-dir /abs/path/cache
 ```
 
-Offline from a pre-seeded cache (`.cache/pi-runtime/` by default):
+Offline from a pre-seeded cache (`.cache/cortex-runtime/` by default):
 
 ```sh
 # pi-source-c1d4b0ac3e35dc4eb1c5d00d90bf54003cf517c0.tar.gz
 # pi-ai-1.5.2.tgz
-node scripts/build-pi-runtime.mjs --offline
+node scripts/build-cortex-runtime.mjs --offline
 ```
 
 `--offline` also appends `--offline` to `npm ci`, so the npm cache must already
@@ -122,5 +122,5 @@ leaves published paths untouched.
 ## Tests
 
 ```sh
-node --test scripts/pi-runtime/build-pi-runtime.test.mjs
+node --test scripts/cortex-runtime/build-cortex-runtime.test.mjs
 ```

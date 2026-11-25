@@ -19,14 +19,14 @@ import {
   resolveSupportPackage,
   SUPPORT_PACKAGES,
   RPC_SMOKE_COMMAND,
-} from '../build-pi-runtime.mjs';
+} from '../build-cortex-runtime.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
-const PI_RUNTIME_DIR = path.join(REPO_ROOT, 'scripts', 'pi-runtime');
-const LOCK_PATH = path.join(PI_RUNTIME_DIR, 'lock.json');
-const PATCH_PATH = path.join(PI_RUNTIME_DIR, 'engine.patch');
-const BUILD_SCRIPT = path.join(REPO_ROOT, 'scripts', 'build-pi-runtime.mjs');
+const CORTEX_RUNTIME_DIR = path.join(REPO_ROOT, 'scripts', 'cortex-runtime');
+const LOCK_PATH = path.join(CORTEX_RUNTIME_DIR, 'lock.json');
+const PATCH_PATH = path.join(CORTEX_RUNTIME_DIR, 'engine.patch');
+const BUILD_SCRIPT = path.join(REPO_ROOT, 'scripts', 'build-cortex-runtime.mjs');
 
 const PINNED_PATCH_SHA256 =
   'a73e347bd7f62d8ac2b3a100867a6501ebab74b1bfcc800f082cdde0506e295c';
@@ -38,7 +38,7 @@ const EXPECTED_LOCK = {
     sha256: 'a9d0405d286359555ce6bb6bc546c901fb9ba9d0e19d75b27dbb71ce0e425f0d',
   },
   patch: {
-    path: 'scripts/pi-runtime/engine.patch',
+    path: 'scripts/cortex-runtime/engine.patch',
     sha256: PINNED_PATCH_SHA256,
   },
   catalog: {
@@ -48,7 +48,7 @@ const EXPECTED_LOCK = {
   },
 };
 
-function tempDir(t, prefix = 'cortex-pi-runtime-test-') {
+function tempDir(t, prefix = 'cortex-runtime-test-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   t.after(() => {
     try {
@@ -111,7 +111,7 @@ test('lock.json pins the exact source, patch, and catalog inputs', () => {
 });
 
 test('context overlay is pinned and malformed overlays fail closed', (t) => {
-  const lock = loadLock(path.join(PI_RUNTIME_DIR, 'context-lock.json'));
+  const lock = loadLock(path.join(CORTEX_RUNTIME_DIR, 'context-lock.json'));
   assert.deepEqual({ source: lock.source, patch: lock.patch, catalog: lock.catalog }, EXPECTED_LOCK);
   assert.equal(sha256File(path.join(REPO_ROOT, lock.overlay.path)), lock.overlay.sha256);
   const file = path.join(tempDir(t), 'lock.json');
@@ -390,7 +390,7 @@ test('inspectSupportPackage and resolveSupportPackage only accept jiti/typebox t
   assert.throws(() => resolveSupportPackage(sourceRoot, 'typebox'));
 
   assert.deepEqual(SUPPORT_PACKAGES, ['jiti', 'typebox']);
-  assert.match(RPC_SMOKE_COMMAND, /^pi-runtime-smoke$/);
+  assert.match(RPC_SMOKE_COMMAND, /^cortex-runtime-smoke$/);
 });
 
 // ---------------------------------------------------------------------------

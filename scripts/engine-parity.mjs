@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * 把 dsh-purge 的引擎级补丁重新应用到 pi（Cortex 的内置引擎）。
+ * 把 dsh-purge 的引擎级补丁重新应用到 Cortex 内置运行时。
+ * 上游来源见 docs/RUNTIME-PROVENANCE.md。
  *
- * 为什么需要脚本：`runtime/` 在 .gitignore 里，重装或重新解包运行时时手工改动会丢。
+ * 为什么需要脚本：重新解包运行时或重建被忽略的产物时，手工改动会丢。
  * 这里把每条改动写成 pattern → replace，幂等执行，可反复跑。
  *
  * 用法：
@@ -11,7 +12,7 @@
  *   node scripts/engine-parity.mjs --dry-run  # 打印将要改的文件
  *
  * 覆盖目标：
- *   - pi 源码树 runtime/packages/{ai,agent,coding-agent}/src
+ *   - 运行时源码树 runtime/packages/{ai,agent,coding-agent}/src
  *   - 开发树打包产物 runtime/packages/coding-agent/dist/bundle/chunks
  *   - 桌面应用产物 /Applications/Cortex.app/.../engine/chunks（存在时）
  *
