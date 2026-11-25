@@ -3,11 +3,11 @@
 2026-11-26（Asia/Shanghai）。第一阶段已按GPT-6.1 Terra High实施，但 **F03未整体接受，不能发布**。分支 `codex/phase1-production-hardening`、私有 [Draft PR #4](https://github.com/agertonganjacc698-ctrl/cortex/pull/4)；代码和报告保存为待验候选，未合并、未替换用户App。当前源码/提交以git状态及下列指纹核对，不能从旧HEAD覆盖现场。
 
 - F01/F02/F04/F05/F06/F07接受代码工程范围；原生CSP/窗口/剪贴板、真实模型和用户接受没有由测试替代。
-- F03已支持实际受限文件/shell、Goal验收、Profile范围和Subagent共享/真实Git worktree；已授权外部假ACP/Codex/Claude协议有合成正反例。最新总控核心783项：782通过、1非macOS专项跳过、0失败；构建守卫12/12。`5a7f541` 的 Linux CI 10项失败后修正夹具，并修复混合验收中 blocked 被 failed 覆盖导致多一次模型修复的真实问题；修正后的最新远端 CI 仍需核查。完整日志与限制在[总控审计](reports/PHASE1-control-review.md)。
+- F03已支持实际受限文件/shell、Goal验收、Profile范围和Subagent共享/真实Git worktree；已授权外部假ACP/Codex/Claude协议有合成正反例。最新总控核心783项：782通过、1非macOS专项跳过、0失败；构建守卫12/12。`5a7f541` 的 Linux CI 10项失败后修正夹具，并修复混合验收中 blocked 被 failed 覆盖导致多一次模型修复的真实问题；`2474e2b` 的远端 CI 已通过（核心762通过/21平台专项跳过/0失败）；最终文档提交的状态从PR最新检查读回，不能混用SHA。完整日志与限制在[总控审计](reports/PHASE1-control-review.md)。
 - **不能关闭的问题：** 外部原账号登录（OAuth/钥匙串）不能安全复用，用户是否接受本轮降级尚未答复；MCP、扩展exec、purge/codemode及改写shell前缀当前拒绝；主动setsid脱组后代在engine强杀后仍可能运行。底层测试13通过/1失败原样保留，不能宣称全树停止。临时外部凭据正常收尾可清除，强杀/断电残留未解决。
 - 实际desktop源与固定上游runtime功能不等价，后者原本没有purge builtin，不能拿它替换产品。desktop产物 `/tmp/cortex-f03-desktop-check/runtime`，entry SHA `2c67d0461b89c4e4e417017bc4808dad841d3a4092135293b671ba50f628a4d1`；资源 `/tmp/cortex-f03-desktop-stage-final2`、manifest SHA `579e86d772b28d0060c1c52a3941dc527372c7ba3d68ac8730bd76259ea4c2e7`。Core SHA `2f9b27c1777178167c91a3affd36b294e57eab2e1216e056eb34b805b3e7e557`。
 - 上条 final2 是混合验收优先级修复前的真实运行证据。最新资源 `/tmp/cortex-f03-desktop-stage-ci` 已重新生成并通过 `--check`；内置 `core/desktop-build-manifest.json` SHA `badbce5f7aa18bb73025af9a93d857af264c124ce23e1258b881d312f38e1b6b`。源码与 stage 的 run-verifier SHA 同为 `f7810316a1688205aa285295cba9bdb196a81012534faf164135ef79d74c56f9`；该补修定向61/61及最新783项核心已测。资源检查仍不是原生App验收。
-- 子窗口已交报告；总控维护共享文档/Git，运行时/helper由f01_client，Core/外部/Subagent由f01_server，verifier由f06_retry，真实链/fixture由f01_tests负责。后续先解决上述具体兼容和生命周期边界，再补同版原生验收；不因为有阶段节点就重做F01或扩成新权限/凭据平台。
+- 子窗口已交报告；总控维护共享文档/Git，运行时/helper由f01_client，Core/外部/Subagent由f01_server，verifier由f06_retry，真实链/fixture由f01_tests负责。后续先补F03原登录/MCP/工具兼容，再补同版原生验收；整树停止按既定F11接手、联动F09/F12，未解决前不承诺强停后零残留。不因阶段节点重做F01，也不把F03扩成新权限/凭据或系统常驻平台。
 - 无真实模型/付费CLI调用、真实凭据/用户会话读取、安装包替换或用户缓存/聊天清理。本轮合成HOME、日志、构建资源保留；当前无本轮持续测试服务。清理仍需用户另行同意。
 
 以下为前序规划与交付追溯，历史“仅文档”不是当前授权。

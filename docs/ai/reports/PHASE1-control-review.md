@@ -61,3 +61,11 @@ macOS受限工具、宿主范围、实际Core→RPC→desktop runtime的文件/s
 - client补充独立进程生命周期反例和本机SDK实测：引擎死后脱组后代仍可写原工作区、访问原获授权开发端口；宿主secret/Core排除仍生效。kqueue NOTE_TRACK实际ENOTSUP，普通NOTE_FORK无子PID；禁止fork会破坏正常命令。因此不能把PPID轮询、禁fork或未获授权的平台API当已解决，不引入新的通用框架。两个合成probe和证据保留，原13/1失败断言未删除；详见F03-client-progress。
 
 本次生产补修仅run-verifier，其他为测试环境、独立probe和交接。当前仍不接受F03整体，不合并/发布，不清理用户数据或调用真实模型；下一步先确认本修正版远端CI，再依据原链路要求解决兼容与生命周期，不能擅自接受外部账号登录/MCP降级。
+
+### 同版远端结果与阶段边界
+
+`2474e2badfc62ae2d1b0f9cf331890d6485d8d3a` 的 [CI 45717078742](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45717078742) 已成功：构建输入守卫12/12，运行时准备与前端构建通过，Ubuntu核心783项中762通过/21平台专项跳过/0失败；完整日志 `/tmp/cortex-f03-ci-passed.log`。平台专项跳过不是在Linux上通过macOS沙箱，Linux执行入口的明确拒绝与零副作用有运行证据。仓库再次读回private，PR4仍draft/open/未合并。最终文档更新不改变生产字节；若后续提交源码，必须重新核查新SHA。
+
+总控另独立运行 `scripts/probe-f03-post-kill.mjs`：退出0表示**失败现象已复现**，不是生命周期验收通过；日志 `/tmp/cortex-f03-root-post-kill.log`、合成现场 `/private/tmp/cortex-f03-post-kill-FqVy6l`。引擎强杀后结果为secret=false、Core=false、原授权dev端口=true、workspaceWrite=true；已结束本探针进程和监听，产物保留。
+
+复核用户已确认清单的原边界：F03负责宿主权限/凭据隔离和受限执行兼容；预算、资源与整棵任务树停止明确列在F11，Core死亡与重附由F09/F12衔接。本轮将上述残留作为F11的必须复验输入，不借此在F03创建通用进程追踪或系统常驻平台，不弱化原失败断言。F03仍因原账号登录/MCP/部分工具兼容未闭合而不接受整体交付，第一阶段不宣称全部完成。F11实施尚未启动，未来要验证正常退出、强杀、脱组子孙、残留可见及不覆盖新attempt；不能用PPID轮询或禁止全部fork假装达标。
