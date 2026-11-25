@@ -22,6 +22,10 @@ R01/R02 源码已收回。总控向 `scripts/verify-core.mjs` 加入 R02 的新�
 
 本地混合源码 663/663、前端构建通过，总控读回日志/退出码并独立复核 5,067 项 manifest。现允许执行窗口按总控随消息给出的逐文件白名单暂存、检查、提交并推送 `codex/v01-v05-verification` 到既有私有 origin；不要 `git add -A`、切分支、重置、强推或合并。提交后回报精确 SHA、文件清单和远端读回。PR 创建、最新 CI 判定及合并由总控负责。原生/模型/用户验收仍未授权顺带执行。
 
+## 总控接受（2026-11-26）
+
+37 项白名单已提交为 `6e6550f58006d862d983c26be27eb6012f9ec475`，远端一致且 [私有 PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3) 已建立。总控读回 [CI 45672382138](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45672382138) 为 success：准备守卫 12/12、runtime/前端构建成功、核心 661 通过/2 macOS 专项跳过/0 失败。接受同版集成与该代码提交的工程门禁；文档收尾提交由总控给第二份显式清单，最新检查通过后才合并。原生/模型/用户验收仍未完成。
+
 ## 执行记录（2026-11-26）
 
 混合副本 `/tmp/cortex-v06-integration-20261126/source` 同时包含当前 R01/R02、集成测试入口和已准备 runtime；5,067 项输入仅隔离 runtime loader 准备补丁一项与活动源码不同。`npm run verify:core` 退出 0：663 通过、0 失败、0 跳过；`npm run build` 退出 0，Vite 有分包体积警告。当前文档相对链接 212 项无缺失，`git diff --check` 退出 0。指纹、日志、复验边界及未验项见 [V06 报告](../reports/V06-integration.md)。待总控审计；不代表原生候选或用户接受。

@@ -25,6 +25,10 @@ Goal 原计划为“发现 → 汇总”；发现阶段追加必要子任务时�
 
 基线：V03 核验输入为 f6a838a；实施前核对共享分支与 run-executor diff。本任务执行范围不与 R01 共享段落并写；发现冲突先保留并报告。报告写实际变更、测试及日志、未验层级、残留进程/临时产物和回退。不得提交推送，不触碰安装 App、真实模型或用户数据。
 
+## 总控接受（2026-11-26）
+
+接受现有动态追加处的依赖接线修复。44/44 定向通过，总控独立重放原失败场景，现为必要子任务先完成、汇总文件 PASS、无返工；失败仍 blocked。新测试由总控接入核心入口，R01/R02 同版混合 663/663、前端构建及代码提交 `6e6550f` 远端门禁通过。见 [总控审计](../reports/V00-control-audit-2026-11-26.md) 和 [PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3)。这是局部工程接受，不表示全部协作、原生候选、真实模型或用户验收完成。
+
 ## 执行记录（2026-11-26）
 
 接手 HEAD `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`、分支 `codex/v01-v05-verification`；共享 `server/run-executor.mjs` 接手时无 diff，SHA-256 `3587528bb01ea1beb1357c7cfa2af28d728c324b4a2a686018eeb8826652cd21`。R01 正在修改其他文件，保留其全部改动。独立实施副本 `/var/folders/8j/zbmmqs9s4qj5ntw8tg6_xwkh0000gn/T/cortex-r02-work.2ie53Vx0/source` 从 V03 已准备的同版目录使用 `cp -cR` 复制，执行器哈希一致；复用依赖与 runtime，不重新安装或构建。只写允许的执行器动态追加段、新测试、本卡和报告。
