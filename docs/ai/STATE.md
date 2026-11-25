@@ -4,21 +4,20 @@
 
 ## 当前结论
 
-- 当前优先任务是 **GitHub 私有工程接入**。用户撤回其他云平台接入；Langfuse/Sentry/Upstash 草稿与新增依赖已撤出活动源码，Supabase 未接入。规范见 [工程管理 v2](../AGENT_ENGINEERING_GUIDE.md)。
-- 本地已准备 Actions、固定工具链、runtime 恢复脚本、PR 模板、CODEOWNERS 和 AGENTS。隔离核心回归 **645/645**，runtime 准备测试 **3/3**；根依赖安装、runtime 与前端构建通过。证据见 [最终本地复验](reports/ENG-GITHUB-validation-2026-11-26.md)。
-- **私有远端已创建**：[agertonganjacc698-ctrl/cortex](https://github.com/agertonganjacc698-ctrl/cortex)，ID `1472057959`；续办创建 HTTP 201，独立读回 `private=true`，当前账号 admin，创建后分支数 0。本地 origin 已连接；用户已完成标准设备授权，`gh auth status` 已读回 `workflow` scope。正在重试源码上传，Actions 与分支保护尚未验证。证据见 [远端创建续办报告](reports/ENG-GITHUB-remote-resume-2026-11-26.md)。
-- 用户再次确认电脑操作与新执行窗口使用 **GPT-6.1 Terra（High）**；不采用 6 Luna，不给 Actions 加付费模型调用。
-- 产品方向及角色边界已对齐；V01–V05 未签收，未运行本轮真实模型或原生候选验收，不能由 CI 通过推断产品可发布。
-- 缓存／聊天／构建清理只有扫描建议，未获批准，未执行删除。
-- 当前工程分支 `codex/github-engineering`；接管前 HEAD `21ce966ba2b31f7fe1d2a628a652d349ae84e7fc`，版本 `1.1.48`。首次完整源码基线包含此前大量既有改动；不是本轮全部新写。具体提交与远端状态见 [总报告](reports/ENG-GITHUB-2026-11-26.md)。
-- 可恢复接管前源码在 `.cache/engineering-integration-20261125-08a09d45/`，含归档/manifest/Git bundle。它补充了此前 [57 项局部指纹](baselines/planning-2026-11-25.json)，但不等于同版桌面构建或 V01 验收。
-- 最新接手入口：[HANDOFF.md](HANDOFF.md)。共享状态由总控单独写入。
+- **私有 GitHub 已接入**：[agertonganjacc698-ctrl/cortex](https://github.com/agertonganjacc698-ctrl/cortex)。初始工程提交 `bc6f2bfc0223be3688ac7a5d0618987f25297422` 已上传 main，独立读回 SHA 与 private 属性。
+- **远端 ci-gate 已通过**：[run 45656801531](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45656801531)。锁定依赖、runtime 准备/构建、前端构建通过；Ubuntu 核心测试 643 通过、2 个 macOS 专项跳过、0 失败。macOS 本地同版 645/645，runtime 准备 3/3。完整核验见 [远端核验报告](reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。
+- **强制分支保护未生效**：GitHub 对私有库配置返回套餐限制 HTTP 403，main 的 protected=false。当前以 PR、最新提交绿 CI、人工审核约束协作，不宣称服务器强制拦截；保持 private，未购买套餐。
+- 本轮只接 GitHub；Langfuse/Sentry/Upstash 草稿及新增依赖已撤回，Supabase 未接入。工程规范和最终交接通过文档 PR 同步，实际合并状态看 GitHub。
+- 产品 V01–V05 未签收，未运行本轮真实模型或原生候选验收，不能由 CI 通过推断产品可发布。
+- 电脑操作与新执行窗口继续用 GPT-6.1 Terra High；Actions 不调用付费模型；superpowes/superpowers 禁用。
+- 首次源码基线 `a8c8db7` 保存了接管前大量既有产品改动；接手使用最新远端 main，不能误用旧 `21ce966b`。可恢复旧输入在 `.cache/engineering-integration-20261125-08a09d45/`，其用途不等于 V01 候选验收。
+- 缓存、聊天、旧构建清理未获批准，未删除。最新入口：[HANDOFF.md](HANDOFF.md)，共享状态仍由总控单独写入。
 
 ## 本轮队列
 
 | 任务 | 状态 | 负责人/窗口 | 依赖 | 本轮实际进展 / 下一步 |
 | --- | --- | --- | --- | --- |
-| [ENG-GITHUB 私有工程管理](tasks/ENG-platforms.md) | `in_progress` | 总控；6.1 Terra High 执行窗口 | workflow 授权已读回 | Private 创建、origin、授权已完成；上传当前工程提交，实跑 Actions、核实保护规则。 |
+| [ENG-GITHUB 私有工程管理](tasks/ENG-platforms.md) | `review_ready` | 总控；6.1 Terra High 执行窗口 | 私有库与基础 CI 已验证 | 上传与远端 CI 完成；套餐不支持强制保护，限制已记录。文档 PR 同步最终状态；未代替用户签收。 |
 | 规划与文档治理 | `review_ready` | 总控 | 用户已授权 | 产品决定保持；工程规范、范围变化、验证与交接已更新。 |
 | [V01 当前内容基线与构建输入](tasks/V01-baseline.md) | `ready` | 未派发；执行模型 GPT-6.1 Terra High | ENG 的内容接管成果 | 复用源码备份、CI runtime 准备与首次提交；完整原生输入、资源与候选仍待核验。 |
 | [V02 三模式与成果验收](tasks/V02-modes.md) | `planned` | 未派发 | V01 内容基线；原生验收需同版候选 | 普通/Plan/Goal、真实增量、停止恢复、成果类型。 |
@@ -26,7 +25,7 @@
 | [V04 Bot 任务与条件后台](tasks/V04-bot.md) | `planned` | 未派发 | V01 | 任务状态源、触发、去重、页面解耦、退出及恢复。 |
 | [V05 上下文与学习闭环](tasks/V05-context-learning.md) | `planned` | 未派发 | V01；复用 V02/V03 可信任务证据 | 逐入口资料装配及五类学习资产的验证、生效、使用与回退。 |
 
-ENG 远端阻塞不等于产品 P0；不以新增 SaaS 或公开仓库绕开。V01 内容基线确认后，V02–V05 可按文件范围并行核查；候选运行必须同版。测试通过、实现完成、候选验收、用户接受分别记录，不把执行代理的自报升级为签收。
+GitHub 强制保护的套餐限制不等于产品 P0；不以新增 SaaS 或公开仓库绕开。V01 内容基线确认后，V02–V05 可按文件范围并行核查；候选运行必须同版。测试通过、实现完成、候选验收、用户接受分别记录，不把执行代理的自报升级为签收。
 
 ## 现有变更批次
 

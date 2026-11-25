@@ -43,7 +43,7 @@
 
 ## 4. 本轮工作约定
 
-当前入口是 [START.md](START.md)，当前先完成 [STATE.md](STATE.md) 中的 ENG-GITHUB，产品核验队列仍是 V01–V05。以下 T001 限制保留为历史审计范围，不是本轮派工。
+当前入口是 [START.md](START.md)，私有 GitHub 和基础 CI 已接入，具体能力限制见 [STATE.md](STATE.md)；产品核验队列仍是 V01–V05。以下 T001 限制保留为历史审计范围，不是本轮派工。
 
 - T001 只审计业务代码；允许维护本轮指定的协作记录和报告。
 - 不强制新增 Ticket/Assignment 等数据库实体，不删除入口，不合并 Profile/Bot 数据。

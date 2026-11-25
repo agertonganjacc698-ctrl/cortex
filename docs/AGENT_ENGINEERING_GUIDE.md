@@ -2,7 +2,9 @@
 
 2026-11-26 · v2 · 当前范围：**私有 GitHub + GitHub Actions + AGENTS.md**。负责人：工程总控。
 
-用户最新决定仅接入 GitHub。本版替代 [v1 五平台方案](ai/archive/AGENT_ENGINEERING_GUIDE-2026-11-25-v1.md)；Langfuse、Sentry、Upstash、Supabase 暂不接入，也不是本次交付依赖。实际完成情况以 [STATE](ai/STATE.md) 和 [执行报告](ai/reports/ENG-GITHUB-2026-11-26.md) 为准。
+用户最新决定仅接入 GitHub。本版替代 [v1 五平台方案](ai/archive/AGENT_ENGINEERING_GUIDE-2026-11-25-v1.md)；Langfuse、Sentry、Upstash、Supabase 暂不接入，也不是本次交付依赖。实际完成情况以 [STATE](ai/STATE.md) 和 [执行报告](ai/reports/ENG-GITHUB-VERIFIED-2026-11-26.md) 为准。
+
+当前实测：私有源码已上传，首次远端 ci-gate 已通过；GitHub 对私有库分支保护返回套餐限制 403，因此 PR/绿 CI 目前是团队流程，尚非服务端强制。无需为本轮改公开或购买套餐。
 
 ## 1. 适用范围与落地原则
 
@@ -113,4 +115,4 @@
 
 P0 优先处理核心越权、泄漏、无限循环、严重假完成和预算/延迟失控；P1 处理主链路可用性与交付阻塞。Prompt 微调、低频长尾、代码风格、尚未成瓶颈的成本优化进 Backlog。每个任务只留下影响下一步决策的证据，不重复翻已接受的产品边界。
 
-本轮实现、测试与远端状态见 [ENG-GITHUB 执行记录](ai/reports/ENG-GITHUB-2026-11-26.md)。文档中的未勾选项是团队标准，实际签收在任务报告记录，禁止直接全选代表上线。
+本轮实现、测试与远端状态见 [ENG-GITHUB 执行记录](ai/reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。文档中的未勾选项是团队标准，实际签收在任务报告记录，禁止直接全选代表上线。
