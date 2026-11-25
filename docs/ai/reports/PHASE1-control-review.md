@@ -5,11 +5,11 @@
 | 项目 | 当前证据与结论 |
 | --- | --- |
 | F01 | 工程提交 `73af954`；总控最终核心 708/708、执行者前端/Rust 检查通过。原生通道未验，见 F01-control-review。 |
-| F02 | 实施中。总控拦下直接聊天 Profile 放宽绕过创建时上限、聊天模式改动写回全局默认等缺口，执行窗口补修；私有 RPC/扩展/新增 Kanban 授权须同版构建和全链回归，不凭局部 token 测试关闭。 |
+| F02 | 代码工程已接受，详见下方集成节点。首轮审计中总控拦下直接聊天 Profile 放宽绕过创建时上限、聊天模式改动写回全局默认等缺口，执行窗口补修；私有 RPC/扩展/新增 Kanban 授权已有同版构建与760项核心回归；F03接入后仍需复验。 |
 | F03 | macOS 进程边界可行性验证中。仅路径 deny 的原型不合格；信号、环境、继承 FD、Mach/AppleEvents 与各执行入口必须有实际证据。未实现交付，不关闭 P0。 |
 | F04 | 工程提交 `0def385`；总控 26/26 保存与相关回归，见 F04-control-review。UI/剪贴板/候选未验，F08 权威提交另项。 |
 | F05 | 总控接受代码工程范围：只读审查 IO/备份/恢复/上层错误传播，独立 `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-f05-storage.mjs scripts/test-f05-core.mjs` 退出 0，9/9，日志 `/tmp/cortex-f05-root-review.log`。三类结构与故障 helper、真实 Core 会话/runs 错误及映射生产消费已测；实际 OS 权限/三类各自断电、Bot stable alias 完整链未验。旧 Bot scratch 夹具按 V04 的缺历史来源证据单列，不是新回归，也不放宽跨工作区恢复。 |
-| F06 | 总控在首轮交付后复现重新规划绕过 unknown：`scripts/test-f06-replan-guard.mjs` 初次返回 200/planning，日志 `/tmp/cortex-f06-root-replan-before.log`。已退回补修，目标/计划修订、规划落盘需保护同一未知记录；仍待总控复验。 |
+| F06 | 总控在首轮交付后复现重新规划绕过 unknown：`scripts/test-f06-replan-guard.mjs` 初次返回 200/planning，日志 `/tmp/cortex-f06-root-replan-before.log`。已退回补修，目标/计划修订、规划落盘保护同一未知记录；补修后已由总控复验并接受代码工程范围，详见下方集成节点。 |
 | F07 | 总控接受代码工程范围：删除误导性清空/强制补催，无替代模型判别器；独立 `node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-output-gate.mjs` 退出 0，1/1（六类真实 Core+假引擎回答），日志 `/tmp/cortex-f07-root-review.log`。原文、流式、完成和工具错误可见，无额外 follow_up；真实模型/原生未验。 |
 
 F05/F07 回归加入 verify:core。第一阶段尚未完成，最终混合快照、运行时/前端/Rust及候选仍按实际记录更新。当前没有推送本分支或创建新 PR，不把本地提交当远端 CI。只使用合成 HOME/自由本机端口/假引擎，未读取真实凭据、调付费模型、停止用户服务或清理用户数据。

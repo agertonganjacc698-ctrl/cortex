@@ -1,6 +1,6 @@
 # Cortex 项目上下文与交接入口
 
-2026-11-26 当前执行：按用户授权实施第一阶段 F01–F07。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385` 已本地提交。F02/F05/F06/F07 有未提交集成内容，F03 正在按依赖接工具隔离，不能只从 HEAD 新建工作树。实际负责人/写入范围看 STATE 和各 F 项卡；[总控审计记录](reports/PHASE1-control-review.md)区分代码检查与原生验收。第一阶段尚未完成，分支未推送。
+2026-11-26 当前执行：按用户授权实施第一阶段 F01–F07。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385`、集成节点 `5511860` 已本地提交。F03生产隔离正在接线，保留其未提交内容，不从 HEAD 覆盖工作区。实际负责人/写入范围看 STATE 和各 F 项卡；[总控审计记录](reports/PHASE1-control-review.md)区分代码检查与原生验收。节点核心760/760及前端检查通过，第一阶段仍未完成，分支未推送。
 
 前序规划：[ASSESS-02 清单对照与对齐](tasks/ASSESS-02-checklist-alignment.md) 已形成[执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md)和[对照记录](reports/ASSESS-02-checklist-comparison.md)。当时“只出清单、业务未实施”是历史边界，不能阻止本轮实施；D015–D017 产品决定继续有效，R01/R02 不重复重做。
 

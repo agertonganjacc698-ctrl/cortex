@@ -4,7 +4,7 @@
 
 ## 当前结论
 
-- **当前已进入第一阶段实施。** 用户明确授权从 [F01](tasks/F01-control-plane-auth.md) 开始，按依赖派给 GPT-6.1 Terra High，由总控审计验收。分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划基线 `7d74051`，F01 工程提交 `73af954`；未推送。F01 代码工程范围已由总控接受，最终核心 708/708；原生候选/用户验收未通过；F02/F04 已完成只读盘点并获总控放行最小实施；F03 待依赖，F04–F07 按不重叠范围另卡。之前“本轮只出清单”是历史阶段，不再阻止当前授权实施。
+- **第一阶段实施中，F03仍未完成。** 分支 `codex/phase1-production-hardening`，产品输入 `36f8b8c`，规划 `7d74051`，F01 `73af954`、F04 `0def385`、集成节点 `5511860` 已本地提交；未推送。F01/F02/F04/F05/F06/F07 代码工程已由总控审计接受；集成核心760/760、TypeScript/隔离前端构建通过。F03仅safe-path第一片随节点保存，真实sandbox生产接线正在进行，原生/模型/用户验收未通过。不要把本地绿门禁当作P0或整个阶段已关闭。
 - 最新 [ASSESS-02 参考清单对照与颗粒度对齐](tasks/ASSESS-02-checklist-alignment.md) 已形成 [F01–F17 改造执行清单](PRODUCTION-REMEDIATION-CHECKLIST.md) 和[逐项对照](reports/ASSESS-02-checklist-comparison.md)，文档 `review_ready`，业务 `not_started`。用户 Q1–Q4 已确认保留原链路、同身份多聊天独立推进、切聊天继续、授权跟具体任务；已记 PROJECT D015–D017。该项“仅清单”属于前序任务记录，本轮新授权已开始 F01 实施。新增量化评测建议、局部迁库/池化方案均不能视为已接受决定。
 - 前序 [ASSESS-01 生产级评估](tasks/ASSESS-01-production.md) 为 `review_ready / proposed`：[综合方案](PRODUCTION-ARCHITECTURE-ASSESSMENT.md)、[总控证据](reports/ASSESS-01-control-audit.md)、[官方来源](reports/ASSESS-01-sources.md) 已保存。产品输入为已合并 PR #3 的 `36f8b8c`，分支 `codex/production-architecture-assessment`。三个 GPT-6.1 Terra High 窗口完成分项核查，总控独立复验关键反例；仅有文档与合成探针，没有业务改造、提交或推送。新目标方案不自动覆盖既有产品决定。
 - **本轮新增发布阻塞 ASSESS P0-01：本机控制面认证不完整。** 合成密钥经未鉴权 localhost 来源读取已复现，普通公网 Origin 对照被拒；未读取真实凭据。整步不确定效果重试、损坏存储覆盖、预算计量、Core 换代事件和同会话覆盖有受控证据。必须优先关闭身份/凭据/最小执行隔离边界，再推进原 M3/M4；本轮没有把原生、模型或跨平台验收记为通过。
