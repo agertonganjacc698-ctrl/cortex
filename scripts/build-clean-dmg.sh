@@ -5,15 +5,15 @@
 # never copied in.
 #
 # This is the only release entry point. It uses the unqualified
-# src-tauri/tauri.conf.json; the verified Pi runtime is passed through the
+# src-tauri/tauri.conf.json; the verified Cortex runtime is passed through the
 # inherited environment:
 #
-#   CORTEX_RUNTIME_ROOT   required verified Pi runtime root
+#   CORTEX_RUNTIME_ROOT   required verified Cortex runtime root
 #   CORTEX_NODE_ARCHIVE   optional pre-downloaded Node tarball (sha256 checked)
 #   CORTEX_DMG_OUT        optional absolute DMG output path
 #
 # Usage:
-#   CORTEX_RUNTIME_ROOT=/abs/pi-runtime [CORTEX_NODE_ARCHIVE=/abs/node.tgz] \
+#   CORTEX_RUNTIME_ROOT=/abs/cortex-runtime [CORTEX_NODE_ARCHIVE=/abs/node.tgz] \
 #     scripts/build-clean-dmg.sh [arm64|x64]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +22,7 @@ cd "$ROOT"
 VERSION="$(node -p "require('./package.json').version")"
 
 if [ -z "${CORTEX_RUNTIME_ROOT:-}" ]; then
-  echo "[dmg] CORTEX_RUNTIME_ROOT must point at the verified Pi runtime root" >&2
+  echo "[dmg] CORTEX_RUNTIME_ROOT must point at the verified Cortex runtime root" >&2
   exit 1
 fi
 export CORTEX_RUNTIME_ROOT

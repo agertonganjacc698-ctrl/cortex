@@ -316,8 +316,8 @@ export function createWorkbenchCapabilities({
   }
 
   /**
-   * Internal observation action used by the Pi capability extension. It is
-   * intentionally NOT registered as a Pi tool. The turn-scoped capability
+   * Internal observation action used by the Cortex capability extension. It is
+   * intentionally NOT registered as an engine tool. The turn-scoped capability
    * token authenticates it, exactly like the model-callable tools.
    */
   function observeFileEvidence(scope, body) {

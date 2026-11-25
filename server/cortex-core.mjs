@@ -2991,7 +2991,7 @@ function scanSkills(roots = null) {
         });
         continue;
       }
-      // Pi also accepts standalone Markdown skills in the skills root.
+      // The engine also accepts standalone Markdown skills in the skills root.
       if (!entry.isFile() || !/\.md(\.disabled)?$/i.test(entry.name)) continue;
       const filePath = path.join(root.dir, entry.name);
       let fields = {};
@@ -6384,7 +6384,7 @@ function getConfiguredProviders(profile = null) {
 
 // Helper: Query real models dynamically from the engine RPC subprocess.
 // The catalog and auth used here belong to the resolved profile.
-function queryPiAvailableModels(profile = null) {
+function queryEngineAvailableModels(profile = null) {
   const ctx = profile || profileRegistry.resolve('default');
   const configuredProviders = getConfiguredProviders(ctx);
 
@@ -6731,7 +6731,7 @@ async function probeModelMetadata({ modelId, provider, api, baseUrl, apiKey, use
 
   // 2. Local engine catalog is only a fallback.
   try {
-    const allModels = await queryPiAvailableModels(profile);
+    const allModels = await queryEngineAvailableModels(profile);
     const match = allModels.find(
       (m) => m.id.toLowerCase() === lowerId || m.id.toLowerCase().endsWith(`/${lowerId}`)
     );
@@ -6772,7 +6772,7 @@ async function probeModelMetadata({ modelId, provider, api, baseUrl, apiKey, use
 }
 
 // Helper: Query real runtime state from the engine RPC
-function queryPiState(profile = null) {
+function queryEngineState(profile = null) {
   const ctx = profile || profileRegistry.resolve('default');
   return new Promise((resolve) => {
     try {
@@ -7675,7 +7675,7 @@ async function handleCoreRequest(req, res) {
     let modelsPromise;
     try {
       profile = requestProfile(url);
-      modelsPromise = queryPiAvailableModels(profile);
+      modelsPromise = queryEngineAvailableModels(profile);
     } catch (error) {
       sendScopedError(res, error);
       return;
@@ -7736,7 +7736,7 @@ async function handleCoreRequest(req, res) {
       sendScopedError(res, error);
       return;
     }
-    queryPiState(profile)
+    queryEngineState(profile)
       .then((state) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(state));
@@ -14482,7 +14482,7 @@ wss.on('connection', (ws, req) => {
   let currentCaveman = false;
   let currentProjectMemoryEnabled = false;
   let currentAutoThinking = false;
-  let piCaveman = false;
+  let engineCaveman = false;
   let coreWorkspaceDir = null;
   let currentProjectId = '';
   // Per-turn file evidence for the completion report. A new prompt replaces
@@ -14503,7 +14503,7 @@ wss.on('connection', (ws, req) => {
   const compactionCtrl = createCompactionController();
   let pendingPreCompact = null;
   let pendingReactiveReplay = null;
-  let lastDispatchedPiReq = null;
+  let lastDispatchedEngineReq = null;
   let currentPlanMode = false;
 
   function activePlanSnapshotForCompaction() {
@@ -14880,7 +14880,7 @@ wss.on('connection', (ws, req) => {
         const trimmed = line.replace(/\r$/, '').trim();
         if (!trimmed) continue;
         try {
-          handlePiRawEvent(JSON.parse(trimmed));
+          handleEngineRawEvent(JSON.parse(trimmed));
         } catch (e) {
           console.error('[Engine stdout parse error]', trimmed, e);
         }
@@ -14961,7 +14961,7 @@ wss.on('connection', (ws, req) => {
     }
   }
 
-  function handlePiRawEvent(event) {
+  function handleEngineRawEvent(event) {
     if (
       pendingSubagentDelivery &&
       (event.type === 'agent_start' || event.type === 'message_start')
@@ -15125,14 +15125,14 @@ wss.on('connection', (ws, req) => {
         finishCompactionSuccess(event.data?.tokensAfter ?? null, 'prompt_too_long', false);
         const replay = pendingReactiveReplay;
         pendingReactiveReplay = null;
-        if (replay?.piReq && coreProcess) {
+        if (replay?.engineReq && coreProcess) {
           const reattach = compactionCtrl.consumePostCompactAttachment();
           const replayReq = {
-            ...replay.piReq,
+            ...replay.engineReq,
             id: `req-retry-${Date.now()}`,
-            message: reattach + replay.piReq.message,
+            message: reattach + replay.engineReq.message,
           };
-          lastDispatchedPiReq = replayReq;
+          lastDispatchedEngineReq = replayReq;
           hasErrored = false;
           isRunning = true;
           sendEvent({
@@ -15284,7 +15284,7 @@ wss.on('connection', (ws, req) => {
           // Claude Code reactiveCompact parity: intercept prompt_too_long / context overflow,
           // compact automatically, and replay the turn once before surfacing a fatal error.
           const reactive =
-            coreProcess && lastDispatchedPiReq
+            coreProcess && lastDispatchedEngineReq
               ? compactionCtrl.evaluateReactiveRecovery(errMsg)
               : { shouldRecover: false };
           if (reactive.shouldRecover) {
@@ -15293,7 +15293,7 @@ wss.on('connection', (ws, req) => {
               activePlan: activePlanSnapshotForCompaction(),
               sessionMemoryHint: readSessionMemoryHintForCompaction(),
             });
-            pendingReactiveReplay = { compactId, piReq: lastDispatchedPiReq };
+            pendingReactiveReplay = { compactId, engineReq: lastDispatchedEngineReq };
             compactionCtrl.markCompactStarted();
             sendEvent({
               type: 'notice',
@@ -16763,13 +16763,13 @@ wss.on('connection', (ws, req) => {
           message = postCompactBlock + message;
         }
 
-        const piReq = {
+        const engineReq = {
           id: `req-${Date.now()}`,
           type: 'prompt',
           message,
           ...(images.length ? { images } : {}),
         };
-        lastDispatchedPiReq = piReq;
+        lastDispatchedEngineReq = engineReq;
         if (directChat) {
           const entry = storeDirectMessage('user', data.prompt);
           directTurnStarted = true;
@@ -16779,7 +16779,7 @@ wss.on('connection', (ws, req) => {
           }, 5 * 60_000);
           directDeadline.unref?.();
         }
-        coreProcess.stdin.write(JSON.stringify(piReq) + '\n');
+        coreProcess.stdin.write(JSON.stringify(engineReq) + '\n');
         if (pendingSubagentIds.length > 0 && currentUiSessionId) {
           // Mark only after the engine actually starts the prompt, not merely
           // after the pipe accepted bytes. If the engine dies first, the next

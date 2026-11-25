@@ -92,7 +92,7 @@
 配置见 [ci.yml](../.github/workflows/ci.yml)，顺序为：
 
 1. Node `26.0.0` + `packageManager: pnpm@11.20.0`，执行 `pnpm install --frozen-lockfile`。
-2. `node --test scripts/ci/prepare-runtime.test.mjs`。
+2. `node --test scripts/cortex-runtime/build-cortex-runtime.test.mjs scripts/ci/prepare-runtime.test.mjs`，验证运行时构建器和 CI 准备脚本的隔离与校验。
 3. `node scripts/ci/prepare-runtime.mjs`：仅干净 CI checkout 运行；校验锁定 npm catalog 的 SHA-512、loader/补丁 SHA-256；恢复 catalog、应用既有桌面兼容补丁、执行 runtime 的 `npm ci --ignore-scripts` 与 `build:offline`。
 4. `pnpm build`（TypeScript + Vite）和 `pnpm verify:core`。
 

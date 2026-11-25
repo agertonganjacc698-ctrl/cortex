@@ -72,7 +72,7 @@ function evidenceSignal(signal) {
   return signal || timeout || undefined;
 }
 
-export default function registerCapabilities(pi) {
+export default function registerCapabilities(engine) {
   const token = process.env.CORTEX_CAPABILITY_TOKEN;
   const endpoint = process.env.CORTEX_CAPABILITY_URL;
   if (!token || !endpoint || process.env.CORTEX_SUBAGENT === '1' || process.env.CORTEX_HANDOFF_CHILD === '1') return;
@@ -90,17 +90,17 @@ export default function registerCapabilities(pi) {
     return { content: [{ type: 'text', text: JSON.stringify(data) }], details: data };
   }
 
-  // Internal observation requests are deliberately not pi.registerTool calls,
+  // Internal observation requests are deliberately not engine.registerTool calls,
   // so the model can never invoke them. They share the turn-scoped lease.
   const observeWrites = !kind;
   const pendingObservations = new Set();
-  if (observeWrites && typeof pi.on === 'function') {
-    pi.on('tool_call', async (event, ctx) => {
+  if (observeWrites && typeof engine.on === 'function') {
+    engine.on('tool_call', async (event, ctx) => {
       try {
         const id = toolCallId(event);
         const paths = observationPaths(event);
         if (!id || !paths.length) return;
-        // Awaited by Pi, so the before snapshot is stored before the actual
+        // Awaited by the engine, so the before snapshot is stored before the actual
         // file operation runs. Failures only disable this observation.
         const result = await request(
           'file_evidence',
@@ -118,7 +118,7 @@ export default function registerCapabilities(pi) {
         // Fail open: never block or alter the real tool operation.
       }
     });
-    pi.on('tool_result', async (event, ctx) => {
+    engine.on('tool_result', async (event, ctx) => {
       const id = toolCallId(event);
       if (!id || !pendingObservations.has(id)) return;
       pendingObservations.delete(id);
@@ -136,7 +136,7 @@ export default function registerCapabilities(pi) {
   }
 
   if (!kind) {
-    pi.registerTool({
+    engine.registerTool({
       name: 'publish_artifact',
       label: '发布交付物',
       description: 'Publish an existing workspace file created by shell commands as a deliverable card in Cortex. Use for finished reports, data tables, documents or packages (.md, .txt, .csv, .tsv, .xlsx, .docx, .pdf, .json, .html, .zip, .dmg, .tar, .gz). The file must already exist inside the current workspace. Never use this for ordinary source code.',
@@ -145,7 +145,7 @@ export default function registerCapabilities(pi) {
       }),
       execute: (_call, params, signal) => request('publish_artifact', params, signal),
     });
-    pi.registerTool({
+    engine.registerTool({
       name: 'run_staged_workflow',
       label: '阶段协作',
       description: 'Run a staged collaboration only when the user explicitly asks for staged parallel work with a Reviewer. Independent tool-free worker processes produce structured artifacts and separate Reviewer processes verify each one; only verified key@version artifacts unblock later stages. Pass the user-approved versioned plan. Report the actual verified result and exact artifacts; never claim progress, status or success that is not verified. Workflow nodes must never execute commands.',
@@ -193,14 +193,14 @@ export default function registerCapabilities(pi) {
     });
     // Choices only: granting inbound access is a user-only Profile setting and
     // is deliberately not exposed as a model-callable tool.
-    pi.registerTool({
+    engine.registerTool({
       name: 'list_workflow_profiles',
       label: '可用的阶段协作 Profile',
       description: 'List the local Profiles that have authorized this Profile to route staged workflow or delegated handoff tasks to them. Use an id from this list as toProfileId (or workerProfileId/reviewerProfileId); omitted is rejected for delegate_profile. This read-only tool cannot grant access, and it is unavailable in planning, direct-chat or side-chat turns.',
       parameters: Type.Object({}),
       execute: (_call, params, signal) => request('list_workflow_profiles', params, signal),
     });
-    pi.registerTool({
+    engine.registerTool({
       name: 'delegate_profile',
       label: '跨 Profile 委派',
       description: 'Delegate one explicit subtask serially to another authorized local Profile so it runs independently in its own workspace, skills, memory, and tool boundary, then returns its real deliverables, summary, and execution status back to this session. You must pass an explicit toProfileId (never guess). Only declared workspace input files are staged for the target Profile; full chat history and private memory are never copied. Target completion does not equal review acceptance (check accepted/status).',
@@ -239,14 +239,14 @@ export default function registerCapabilities(pi) {
     (Boolean(profileEnv) && profileEnv !== 'default' && process.env.CORTEX_EXTERNAL_AGENT_ALLOWED !== '1');
 
   if (!externalAgentDenied && (!kind || kind === 'delegate')) {
-    pi.registerTool({
+    engine.registerTool({
       name: 'list_external_agents',
       label: '可用外部 Agent',
       description: 'List installed external agents that the user has enabled for this Profile. Use their IDs when delegating.',
       parameters: Type.Object({}),
       execute: (_call, params, signal) => request('list_external_agents', params, signal),
     });
-    pi.registerTool({
+    engine.registerTool({
       name: 'delegate_agent',
       label: '委派外部 Agent',
       description: 'Delegate an explicitly requested development task to an authorized external Agent in the current project. Wait for its actual output and changed files, then verify the work. The task prompt must not contain credentials.',
@@ -258,7 +258,7 @@ export default function registerCapabilities(pi) {
     });
   }
   if (!kind || kind === 'image') {
-    pi.registerTool({
+    engine.registerTool({
       name: 'generate_image',
       label: '生成图片',
       description: 'Generate an image with the Profile image model when requested by the user. Set useLatest to edit the most recent generated image, or useAttachedImage to edit the reference image attached to this turn. The app shows the result as a real artifact.',

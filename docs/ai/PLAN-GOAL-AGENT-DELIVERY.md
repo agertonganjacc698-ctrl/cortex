@@ -6,7 +6,7 @@
 
 **基于已经搭建的产品，先核验真实完成度，再修复核心 Bug、对齐链路和补齐实现。** 用户描述产品已基本完成，但工程剩余范围、完成度与发布日期尚不能由导图和静态代码确认。规划覆盖普通对话、Plan、Goal、主 Agent、Profile、Subagent、外部 Agent、临时专业协作、工作流、Bot、上下文和学习。每个里程碑以可核验的运行结果签收，日期在范围查实后估算。 [项目共识](PROJECT.md) · [业务验收](ACCEPTANCE.md)
 
-**按“固定内容基线 → 核验真实链路 → 按断点修复 → 同版整体验收”推进。** 构建输入整理可以和独立模块核查/修复并行，最终 UI、Core、Pi 引擎与验收证据必须对应同一版本。入口与文件管理见 [START](START.md)，当前队列见 [STATE](STATE.md)，跨窗口接手见 [HANDOFF](HANDOFF.md)。不把规划对齐直接视为工程可交付。
+**按“固定内容基线 → 核验真实链路 → 按断点修复 → 同版整体验收”推进。** 构建输入整理可以和独立模块核查/修复并行，最终 UI、Core、Cortex 运行时与验收证据必须对应同一版本。入口与文件管理见 [START](START.md)，当前队列见 [STATE](STATE.md)，跨窗口接手见 [HANDOFF](HANDOFF.md)。不把规划对齐直接视为工程可交付。
 
 ### 本轮产品共识
 
@@ -51,7 +51,7 @@ flowchart TD
     Goal[聊天发起 Goal] --> Scope[绑定会话、工作区与权限]
     Scope --> Internal[有限的内部规划]
     Internal --> Run
-    Turn --> Engine[Pi 执行与宿主工具门禁]
+    Turn --> Engine[Cortex 运行时与宿主工具门禁]
     Run --> Engine
     Run --> Check[验收、有限返工或等待输入]
     Engine --> Events[文本、工具和实际委派事件]
@@ -61,7 +61,7 @@ flowchart TD
 
 | 模式 | 入口与完成条件 | 当前代码 |
 | --- | --- | --- |
-| 普通对话 | 单回合问答或执行，用户可继续给下一轮指令。明确、可重复的操作直接调用现有工具或确定性流程。 | `cortexEngine` 通过 WebSocket 进入 Core 会话回合，复用 Pi 与宿主工具、审批、事件。 [前端引擎](../../src/lib/cortexEngine.ts) · [Core](../../server/cortex-core.mjs) |
+| 普通对话 | 单回合问答或执行，用户可继续给下一轮指令。明确、可重复的操作直接调用现有工具或确定性流程。 | `cortexEngine` 通过 WebSocket 进入 Core 会话回合，复用运行时与宿主工具、审批、事件。 [前端引擎](../../src/lib/cortexEngine.ts) · [Core](../../server/cortex-core.mjs) |
 | Plan | `/计划` 或模式开关。先调查代码，写出范围、依赖、风险和验收，关键未知交给用户决定。调查期间业务工作区处于只读边界，计划版本独立保存，用户确认后交给现有 Run。主动进入 Plan 会暂停同会话正在执行的 Goal，退出 Plan 后由用户显式继续。 | `setSessionPlanning` 和工具门禁约束调查，计划版本和 `buildPlanHandoffPackage` 保留确认过的完整上下文，由 `RunPanel` 审阅，通过现有执行器执行。 [Core](../../server/cortex-core.mjs#L11052) · [计划交接包](../../server/run-store.mjs#L559) · [执行提示](../../server/run-executor.mjs#L223) |
 | Goal | `/目标` 或聊天中的目标入口。明确目标可直接推进，必要时澄清、暂停、编辑、继续或取消，完成时交付证据。内部规划会短暂只读，实际执行沿用授权。`ask` 下后台没有逐工具批准通道，当前行为是明确阻塞并保留交互式处理路径。 | `FloatingInput` → `startRun(autoStart)` → Core `POST /api/runs` → `generateRunPlan` → `runExecutor`。执行任务显式 `planning: false`，独立于用户主动选择的 Plan。进度询问直接读取状态，关键澄清答复触发重新规划，运行中改变目标范围已有编辑入口。 [启动入口](../../src/lib/cortexEngine.ts#L1300) · [起跑与模式切换](../../server/cortex-core.mjs#L11025) · [执行装配](../../server/cortex-core.mjs#L4848) · [进度与澄清](../../server/cortex-core.mjs#L16535) |
 
@@ -87,7 +87,7 @@ Goal 的实时链是 `runTaskOnEngine` → `runEventBus` → `/api/runs/events` 
 
 | 原链路 | 运行关系与权威数据 | 本版验收或后续模块 |
 | --- | --- | --- |
-| **A · 普通对话、主 Agent、Profile 独立执行** | `/agent` 回合进入宿主与 Pi，流式事件回原会话。default 可以自己工作或按需协调。命名 Profile 从自己的工作区、Skills、配置、记忆和会话开始，职责准入决定自做、协作或阻塞。 | 本版验一条主 Agent 带工具交付、一条命名 Profile 正常自执行。固定操作直接用工具，模型调用只给理解和判断。 [普通回合与上下文](../../server/cortex-core.mjs) · [Profile 目录](../../server/profiles.mjs) · [职责准入](../../server/profile-duty-admission.mjs) |
+| **A · 普通对话、主 Agent、Profile 独立执行** | `/agent` 回合进入宿主与运行时，流式事件回原会话。default 可以自己工作或按需协调。命名 Profile 从自己的工作区、Skills、配置、记忆和会话开始，职责准入决定自做、协作或阻塞。 | 本版验一条主 Agent 带工具交付、一条命名 Profile 正常自执行。固定操作直接用工具，模型调用只给理解和判断。 [普通回合与上下文](../../server/cortex-core.mjs) · [Profile 目录](../../server/profiles.mjs) · [职责准入](../../server/profile-duty-admission.mjs) |
 | **B · 显式 Plan** | `/计划` 可只读调查、澄清、修改结构化方案。Plan 存储和只读工具门禁由宿主管理。批准绑定当前计划版本、工作区和权限，完整约束交给已有执行器。会话切入 Plan 让正在运行的同会话 Goal 暂停。 | 本版验证调查期间无业务写入，旧版本批准拒绝，确认最新版才执行。退出 Plan 后由用户显式继续此前暂停的 Goal。 [计划与 Goal 实现](../PLAN-GOAL-RUN.md) · [计划测试](../../scripts/test-plan-system.mjs) |
 | **C · 会话式 Goal** | 聊天启动后按现有授权执行。内部可有限调研、拆解、续跑和返工。`runs.json` 持久状态与 SSE 共同驱动聊天增量和目标状态条。步骤、子代理、外调和 Profile 交接分别按真实事件记录。 | PR1 候选已在本机受控模型下跑通两轮；PR3A 已补聊天内人工验收，尚待集成到最新候选。保留可验证的文件或命令标准。生产模型与原生渲染验收决定是否修流式或状态转换。 [Goal 执行](../../server/run-executor.mjs) · [验收](../../server/run-verifier.mjs) · [事件流](../../src/lib/goalEventStream.ts) |
 | **D1 · 内部 Subagent** | 父 Agent 将可独立完成的小任务交给同一父身份边界内的子执行器。角色工具约束、有限并行、真实生命周期及继续关系留在子代理存储。父 Agent 汇总并承担结果校验。 | 验一个确实需要并行的样例和一个零子代理样例，比较首个有效动作、完工时间和总模型调用。父身份权限不随派发放宽。 [子代理扩展](../../server/extensions/cortex-subagent.js) · [子代理状态](../../server/subagent-store.mjs) |
@@ -97,7 +97,7 @@ Goal 的实时链是 `runTaskOnEngine` → `runEventBus` → `/api/runs/events` 
 | **G · Bot 私聊、群聊、群任务和值守** | Bot 是通信身份。Profile Bot 的执行与资料来自其 source Profile，存储归属另有字段。独立外部 Bot 由已注册适配器执行。私聊、群聊和人工群任务有入口，事件准入代码与休眠补跑队列部分接通，实际事件源、跨请求去重与自动补跑闭环还需证据。 | 保留独立 Bot 页面和已有交互，按已安排任务决定退出界面后是否保留后台。仅处理用户安排的即时、定时或明确配置的事件任务；先确定性过滤、限频和去重，再在任务需要时调用模型。合法 Bot 身份与可写目录按本次动作复核。 [Bot 身份](../../server/bots.mjs) · [准入和补跑](../../server/bot-admission-guard.mjs) · [房间能力](../../server/bot-room-capabilities.mjs) |
 | **H · 已授权外部 Agent** | 主 Agent 可按授权外包至 ACP 或现有 CLI 适配器，结果回原任务。独立外部 Bot 有明确对话或任务身份。工作台管理、回合委派、Bot 对话是不同入口，最终均需以可信调用事实和适配能力判断权限。 | D001 保留。R1/R2 是已实现并有隔离测试的应用层边界，候选应做合法路径与权限回归。外部 Bot 的存储 Profile 与调用授权分开判断。适配器可写能力以实际支持和目录权限为准。 [R1](reports/T003-4-R1-gemini.md) · [外部执行管理](../../server/external-agents.mjs) · [适配器](../../server/external-agent-protocols.mjs) |
 | **I1 · 统一任务契约** | `Trigger → Eval/授权 → Ticket → Assignment → Executor → Report → Review` 包含实际生命周期。现有 Run、Handoff、Subagent、Staged、Kanban 各自为状态源，统一页只读聚合；这尚不能证明统一调度与状态流转已达标。PR3C 已修复 Handoff 验收映射，PR3C-2 保存内部 Run 的可信来源。 | 各已开放任务入口逐项核对共同契约：入口授权、父任务/派发/尝试关联、结果归属、完成标准，以及返工/取消/恢复。保留现有状态源，由宿主执行约束并回写权威状态，统一页读取结果。以一条组合任务验证实际控制与回传，不只检查展示字段。 [追踪契约](TRACE-CONTRACT.md) · [任务聚合](../../server/unified-task-view.mjs) |
-| **I2 · Looping、验收与止损** | Pi 回合工具循环、Goal 状态机、交接尝试、Bot 补跑是各自循环。重试、任务/墙钟/无进展上限和完成标准由宿主判定。回合退出、步骤返回、产物通过和人工接受分别记证据。 | 本版对可复现的失控循环、无证据完成和越权做发布阻断。自然语言 `stopConditions` 与现有硬预算分别取证，先给已承诺的停止条件接程序规则。 [回合止损](../../server/turn-loop-guards.mjs) · [Run 验收](../../server/run-verifier.mjs) |
+| **I2 · Looping、验收与止损** | 运行时回合工具循环、Goal 状态机、交接尝试、Bot 补跑是各自循环。重试、任务/墙钟/无进展上限和完成标准由宿主判定。回合退出、步骤返回、产物通过和人工接受分别记证据。 | 本版对可复现的失控循环、无证据完成和越权做发布阻断。自然语言 `stopConditions` 与现有硬预算分别取证，先给已承诺的停止条件接程序规则。 [回合止损](../../server/turn-loop-guards.mjs) · [Run 验收](../../server/run-verifier.mjs) |
 | **I3/I4 · 上下文、记忆和受控学习** | 主聊天与交接有 Profile 记忆快照，当前各入口装配有差异。已有 `/learn`、autoDream、Skill 草案校验、审核和回退。图要求从身份、能力、任务状态、相关记忆、知识与授权材料构建有预算的上下文；完成或终止任务均可作为复盘输入。 | 优先补核心样例缺失的授权资料。复盘关联任务、派发、报告与验收，分析成功/失败/偏差/成本；候选去重、验证，按类型形成记忆、Skill 草案、工作流模板、路由候选或 Eval，经版本与权限检查后发布或审核。验一条成功经验和一条失败教训的后续使用与回退；不要求每次同时生成五类资产。 [上下文和学习核查](reports/CHAIN-CURRENT-DEEPSEEK.md#36-链路-i统一任务记录--looping学习记忆) · [Skill 草案](../../server/skill-curator.mjs) · [记忆整理](../../server/memory-autodream.mjs) |
 
 ### 组合流程与数据边界
@@ -112,7 +112,7 @@ Goal 的实时链是 `runTaskOnEngine` → `runEventBus` → `/api/runs/events` 
 
 | 模块 | 已有实现和证据 | 收尾仍需完成 |
 | --- | --- | --- |
-| PR1 候选与三模式 | 隔离候选 Core/Pi 配合本机受控模型跑通普通对话、Plan 当前版本交接、两轮 Goal 文件交付和真实传输增量。 | PR1 未验原生窗口、线上模型和真实子代理，且不含后续 PR2/PR3 的全部改动。 [PR1](reports/PR1-desktop-candidate.md) |
+| PR1 候选与三模式 | 隔离候选 Core/运行时配合本机受控模型跑通普通对话、Plan 当前版本交接、两轮 Goal 文件交付和真实传输增量。 | PR1 未验原生窗口、线上模型和真实子代理，且不含后续 PR2/PR3 的全部改动。 [PR1](reports/PR1-desktop-candidate.md) |
 | PR2A 与 PR2A-2 构建 | 已固定通用上下文裁剪和断路器子集；两份独立构建一致。 | 完整桌面引擎的剩余来源、内置资源和同快照打包仍需闭环。不能用通用子集代替完整桌面产物。 [PR2A](reports/PR2A-desktop-reproducibility.md) · [PR2A-2](reports/PR2A2-runtime-inputs.md) |
 | R1/R2 与 PR2B 权限 | 外部管理入口、Profile 派生执行限制及人工交接写入已修复并有隔离回归；PR2B 绑定可信宿主、来源方、当前尝试和状态。 | 在最新候选验证合法主 Agent、Profile 内部协作、独立 Bot，以及受限执行者的拒绝行为。原生 IPC 到窗口操作待验。 [R2](reports/T003-4-R2-gemini.md) · [PR2B](reports/PR2B-handoff-review-authorization.md) |
 | PR2C Goal 入口 | 看板新建 Goal 入口已收口，聊天发起 Goal；普通卡片和旧 Goal 数据保留。 | 最新桌面交互回归。 [PR2C](reports/PR2C-kanban-goal-entry.md) |
@@ -129,7 +129,7 @@ Goal 的实时链是 `runTaskOnEngine` → `runEventBus` → `/api/runs/events` 
 
 | 优先项 | 业务影响 | 最小改动与验证方式 |
 | --- | --- | --- |
-| P1 完整候选与运行一致性 | 用户可能仍在使用没有最新修复的包。 | 固定剩余构建输入，重建同快照前端、Core 和 Pi，核对 buildId、资源指纹、签名。打包准备与独立修复并行。 |
+| P1 完整候选与运行一致性 | 用户可能仍在使用没有最新修复的包。 | 固定剩余构建输入，重建同快照前端、Core 和运行时，核对 buildId、资源指纹、签名。打包准备与独立修复并行。 |
 | P1 模式和真实工作过程 | 模式串用、失去增量、错误状态或停止失效会直接破坏核心使用。 | 同一候选验证普通、显式 Plan、聊天 Goal；记录真正的文本和工具增量、真实子代理生命周期、暂停恢复、重连和取消。只修复实际断点。 |
 | P1 按结果类型验收 | 当前 `deliverable_ready` 主要依据步骤完成、输出长度及可选关键词，无法证明关键结论准确。 | 按用户确认的规则复用现有文件/命令验收，文本判断补关键结论和来源检查，不能可靠判断时用已实现的聊天最终验收。故意失败样例不能 completed。 [当前判定](../../server/run-verifier.mjs#L790) |
 | P1 通用协作完整交付 | 工具侧 `delegate_profile` 当前等待单次交接完成；宿主另有异步交接能力。单独入口、动态追加和只读聚合均不能证明父任务下的派发、依赖变更、汇合与总验收已接通。 | 用现有账本验证 A→B→A，再验“发现新依赖 → 子任务 → 依赖放行 → 汇合”和“失败 → 有限修正/重新派发 → 同标准复验”。需要并行时复用异步能力，约束派发和结果回收；逐入口落实共同任务契约。 [工具同步等待](../../server/cortex-core.mjs#L7256) · [宿主异步入口](../../server/cortex-core.mjs#L9352) |

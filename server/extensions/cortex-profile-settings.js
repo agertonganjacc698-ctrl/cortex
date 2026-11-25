@@ -394,7 +394,7 @@ export function readProfileSettings(stateDir) {
   };
 }
 
-export default function registerProfileInstructions(pi) {
+export default function registerProfileInstructions(engine) {
   const stateDir = process.env.CORTEX_STATE_DIR;
   const profileHome = process.env.CORTEX_PROFILE_HOME;
   const isNamed = Boolean(process.env.CORTEX_PROFILE && process.env.CORTEX_PROFILE !== 'default');
@@ -429,7 +429,7 @@ export default function registerProfileInstructions(pi) {
   let activeBoundary = defaultProfileBoundary();
   const handoffOverlay = readHandoffConstraintOverlay();
 
-  pi.on('before_agent_start', (event) => {
+  engine.on('before_agent_start', (event) => {
     const directory = resolveScopedStateDir();
     const { instructions, boundary } = readProfileSettings(directory);
     activeBoundary = boundary;
@@ -456,7 +456,7 @@ export default function registerProfileInstructions(pi) {
     }
   });
 
-  pi.on('tool_call', (event) => {
+  engine.on('tool_call', (event) => {
     try {
       const directory = resolveScopedStateDir();
       activeBoundary = readProfileSettings(directory).boundary;

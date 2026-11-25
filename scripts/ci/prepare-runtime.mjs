@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
-import { loadLock, verifyIntegrity, sha256File } from '../build-pi-runtime.mjs';
+import { loadLock, verifyIntegrity, sha256File } from '../build-cortex-runtime.mjs';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const loaderHash = '4a42a4b546aede9d1bc42b4595818e2dcfe06bbfde9c0ffd598c031df4d4b34b';
@@ -64,9 +64,9 @@ export async function prepare(root, { ci = process.env.CI, explicit = false } = 
   }
   if (fs.existsSync(data) || fs.existsSync(path.join(runtime, 'node_modules'))) throw new Error('runtime data or node_modules already exists; use a clean isolated checkout');
   if (sha256File(loader) !== loaderHash) throw new Error('runtime loader differs from the exact input for desktop compatibility patch');
-  const patch = path.join(resolved, 'scripts/pi-runtime/desktop-flag-compat.patch');
+  const patch = path.join(resolved, 'scripts/cortex-runtime/desktop-flag-compat.patch');
   if (sha256File(patch) !== '9639f760405110305015dafabf8cdfb49336a5c613ddef6588ba231c6ed050fd') throw new Error('desktop compatibility patch hash mismatch');
-  const lock = loadLock(path.join(resolved, 'scripts/pi-runtime/lock.json'));
+  const lock = loadLock(path.join(resolved, 'scripts/cortex-runtime/lock.json'));
   const response = await fetch(lock.catalog.url, { signal: AbortSignal.timeout(300_000) });
   if (!response.ok) throw new Error(`catalog download failed: HTTP ${response.status}`);
   const archive = Buffer.from(await response.arrayBuffer());

@@ -4,16 +4,17 @@
 
 ## 构建
 
-从仓库根目录运行以下命令。已构建 Pi 运行时的开发者可将 `CORTEX_RUNTIME_ROOT` 指向已有目录。
+从仓库根目录运行以下命令。`CORTEX_RUNTIME_ROOT` 必须指向已经核验并包含 Cortex 内置扩展的完整运行时。
 
 ```bash
 pnpm install --frozen-lockfile
-node scripts/build-pi-runtime.mjs --out-dir .cache/pi-runtime
-export CORTEX_RUNTIME_ROOT="$PWD/.cache/pi-runtime"
+export CORTEX_RUNTIME_ROOT="/absolute/path/to/verified-cortex-runtime"
 pnpm tauri build
 ```
 
-Pi 运行时目录包含 `packages/coding-agent/dist/bundle/rpc-entry.js`、关联 chunk、`node_modules/jiti` 和 `node_modules/typebox`。构建从根目录锁文件安装的依赖中取用 `ws`。可以通过 `CORTEX_NODE_ARCHIVE` 指定已下载的官方 Node v26.0.0 macOS 归档。打包脚本会校验归档 SHA-256 与 Node 二进制架构。
+Cortex 运行时目录包含 `packages/coding-agent/dist/bundle/rpc-entry.js`、关联 chunk、`node_modules/jiti` 和 `node_modules/typebox`。构建从根目录锁文件安装的依赖中取用 `ws`。可以通过 `CORTEX_NODE_ARCHIVE` 指定已下载的官方 Node v26.0.0 macOS 归档。打包脚本会校验归档 SHA-256 与 Node 二进制架构。
+
+`node scripts/build-cortex-runtime.mjs --out-dir .cache/cortex-runtime` 用于独立验证锁定的通用运行时；该子集不含完整桌面内置能力，不能直接替代上述候选输入。具体范围见[构建说明](../scripts/cortex-runtime/README.md)，第三方组件来源见[运行时来源说明](RUNTIME-PROVENANCE.md)。
 
 直接构建的应用位于 `src-tauri/target/release/bundle/macos/Cortex.app`。指定 Rust target 时产物位于目标三元组对应的子目录。
 
@@ -47,7 +48,7 @@ node scripts/prepare-app-resources.mjs --check
 | 内置扩展 | `core/extensions/` | 子智能体、记忆、看板、安全策略等 |
 | 破甲载荷 | `core/purge/` | `rules.md` / `rules.lean.md`、redteam 引擎、23 个技能、3 个命令、预设、作战台、`roles.json`、`node_modules` 兼容层 |
 | 富江人格 | `core/fujiang/` | `prompt.md` / `prompt-compat.md` / `prompt-mirror.md` |
-| 引擎 | `core/engine/` | Pi bundle，必须包含 `builtin:cortex-purge`（`purge_apply` / `redteam_*` / `fujiang_*` 工具） |
+| 引擎 | `core/engine/` | Cortex 执行 bundle，必须包含 `builtin:cortex-purge`（`purge_apply` / `redteam_*` / `fujiang_*` 工具） |
 | 运行时 | `node`、`core/node_modules/` | 独立 Node v26.0.0、jiti、typebox、ws |
 
 | 不随包 | 原因 |

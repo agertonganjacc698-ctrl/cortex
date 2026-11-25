@@ -1,6 +1,6 @@
 # Cortex
 
-自研本地 Agent 桌面应用：**Tauri v2 + React 19 + TypeScript + Tailwind CSS + Framer Motion**，
+Cortex 是独立交付的本地 Agent 桌面应用：**Tauri v2 + React 19 + TypeScript + Tailwind CSS + Framer Motion**，
 内置 Cortex 引擎，负责多轮对话、工具执行、审批、Skills、RAG、附件与会话管理。所有数据保存在本机。
 
 开发接手与项目进度从 [共享上下文入口](docs/ai/START.md) 开始；当前任务、验收与交接统一记录在 `docs/ai`。
@@ -70,17 +70,20 @@ pnpm dev
 
 ### 构建 Cortex.app
 
-先准备 Pi 运行时，再使用项目的默认 Tauri 配置构建。
+将 `CORTEX_RUNTIME_ROOT` 指向已核验、含 Cortex 内置扩展的完整运行时，再使用默认 Tauri 配置构建。
 
 ```bash
 pnpm install --frozen-lockfile
-node scripts/build-pi-runtime.mjs --out-dir .cache/pi-runtime
-export CORTEX_RUNTIME_ROOT="$PWD/.cache/pi-runtime"
+export CORTEX_RUNTIME_ROOT="/absolute/path/to/verified-cortex-runtime"
 pnpm tauri build
 open src-tauri/target/release/bundle/macos/Cortex.app
 ```
 
+独立验证通用运行时可使用 `node scripts/build-cortex-runtime.mjs --out-dir .cache/cortex-runtime`；该锁定子集不是完整桌面候选，不能直接当作上述打包输入。构建边界见[运行时构建说明](scripts/cortex-runtime/README.md)。
+
 生成安装镜像可运行 `scripts/build-clean-dmg.sh arm64`。Cortex 自带 Node 和引擎运行时，详见[桌面打包说明](docs/DESKTOP-PACKAGING.md)。默认工作区为 `~/Desktop/cortex`，可以通过 `~/.cortex/workspace` 指定其他目录。
+
+第三方组件的来源、版本与许可见[运行时来源说明](docs/RUNTIME-PROVENANCE.md)。
 
 端口：
 

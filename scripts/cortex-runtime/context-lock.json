@@ -5,11 +5,15 @@
     "sha256": "a9d0405d286359555ce6bb6bc546c901fb9ba9d0e19d75b27dbb71ce0e425f0d"
   },
   "patch": {
-    "path": "scripts/pi-runtime/engine.patch",
+    "path": "scripts/cortex-runtime/engine.patch",
     "sha256": "a73e347bd7f62d8ac2b3a100867a6501ebab74b1bfcc800f082cdde0506e295c"
   },
   "catalog": {
     "url": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.5.2.tgz",
     "integrity": "sha512-2tWPSnV3qzfiDIY3aWluBag3vC++Vs+VsXt/UquSU5onPMohPih72FUhIhaqmDdMYubOgB3Byl9uF4Vk40JLvQ=="
+  },
+  "overlay": {
+    "path": "scripts/cortex-runtime/context-persistence.patch",
+    "sha256": "cc4276702bc12ec666650933b728a2e459a06d7848d72a5e3b8dec9e2bfbed62"
   }
 }

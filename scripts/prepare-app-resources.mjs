@@ -12,7 +12,7 @@
  * the only Tauri config; there is no separate desktop edition or overlay.
  *
  * Inputs (all explicit, fail closed):
- *   --runtime-root <dir>   verified Pi runtime root. Must contain
+ *   --runtime-root <dir>   verified Cortex runtime root. Must contain
  *                            packages/coding-agent/dist/bundle/rpc-entry.js + chunks
  *                            node_modules/jiti
  *                            node_modules/typebox
@@ -145,12 +145,12 @@ function usage() {
 
 Staging (explicit --runtime-root wins over CORTEX_RUNTIME_ROOT):
   node scripts/prepare-app-resources.mjs \\
-    --runtime-root /absolute/path/to/verified/pi/runtime-root \\
+    --runtime-root /absolute/path/to/verified/cortex-runtime \\
     [--out src-tauri/resources-desktop] [--arch arm64|x64] \\
     [--node-archive /path/to/node-v26.0.0-darwin-<arch>.tar.gz] [--force]
 
 Normal Tauri build (beforeBuildCommand stages from CORTEX_RUNTIME_ROOT):
-  CORTEX_RUNTIME_ROOT=/absolute/path/to/verified/pi/runtime-root pnpm tauri build
+  CORTEX_RUNTIME_ROOT=/absolute/path/to/verified/cortex-runtime pnpm tauri build
 
 Verify an existing stage (no network, no writes):
   node scripts/prepare-app-resources.mjs --check [--out <dir>] [--arch arm64|x64]
@@ -551,13 +551,13 @@ function validateRuntimeRoot(value) {
   if (!isDirectory(root)) fail(`runtime root is not a directory: ${root}`);
   const bundle = path.join(root, 'packages', 'coding-agent', 'dist', 'bundle');
   const entry = path.join(bundle, 'rpc-entry.js');
-  if (!isDirectory(bundle)) fail(`missing Pi engine bundle directory: ${bundle}`);
-  if (!isFile(entry)) fail(`missing Pi engine RPC entry: ${entry}`);
+  if (!isDirectory(bundle)) fail(`missing Cortex engine bundle directory: ${bundle}`);
+  if (!isFile(entry)) fail(`missing Cortex engine RPC entry: ${entry}`);
   const bundleFiles = listFiles(bundle);
   const scriptFiles = bundleFiles.filter((file) => /\.(?:js|mjs|cjs)$/i.test(file));
   if (scriptFiles.length < 2) {
     fail(
-      `Pi engine bundle must contain rpc-entry.js plus chunks ` +
+      `Cortex engine bundle must contain rpc-entry.js plus chunks ` +
         `(found ${scriptFiles.length} script file(s) in ${bundle})`
     );
   }
@@ -905,15 +905,15 @@ function stageLicenses(coreDir, runtime, ws) {
     }
   }
 
-  const piLicense = [
+  const runtimeLicense = [
     path.join(runtime.root, 'LICENSE'),
     path.join(runtime.root, 'LICENSE.md'),
     path.join(runtime.root, 'packages', 'coding-agent', 'LICENSE'),
   ].find((candidate) => isFile(candidate));
-  if (piLicense) {
-    copyLicense(piLicense, `pi-coding-agent-${path.basename(piLicense)}`);
+  if (runtimeLicense) {
+    copyLicense(runtimeLicense, `pi-coding-agent-${path.basename(runtimeLicense)}`);
   } else {
-    warn('Pi runtime root has no LICENSE file; the bundle is staged verbatim');
+    warn('Cortex runtime root has no LICENSE file; the bundle is staged verbatim');
   }
   return staged.sort();
 }
@@ -1353,7 +1353,7 @@ async function stage(options) {
         'server/extensions (built-in extensions, e.g. subagent)',
         'server/purge (破甲规则 + redteam 引擎 + skills + commands + presets + 作战台)',
         'server/fujiang (富江人格提示词)',
-        'core/engine (Pi bundle with builtin:cortex-purge)',
+        'core/engine (Cortex runtime bundle with builtin:cortex-purge)',
         'core/node_modules (jiti, typebox, ws + purge shim) and the standalone Node binary',
       ],
     };
@@ -1408,7 +1408,7 @@ async function main() {
     return;
   }
   if (!options.runtimeRoot) {
-    fail('--runtime-root or CORTEX_RUNTIME_ROOT (verified Pi runtime root) is required');
+    fail('--runtime-root or CORTEX_RUNTIME_ROOT (verified Cortex runtime root) is required');
   }
   await stage(options);
 }

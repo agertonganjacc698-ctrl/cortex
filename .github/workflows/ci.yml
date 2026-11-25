@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Verify runtime preparation guards
-        run: node --test scripts/ci/prepare-runtime.test.mjs
+        run: node --test scripts/cortex-runtime/build-cortex-runtime.test.mjs scripts/ci/prepare-runtime.test.mjs
       - name: Prepare runtime inputs
         run: node scripts/ci/prepare-runtime.mjs
       - name: Build frontend

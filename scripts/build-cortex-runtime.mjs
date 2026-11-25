@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Build the pinned "ordinary" Pi runtime from verified, versioned inputs.
+ * Build the pinned "ordinary" Cortex runtime based on Pi from verified, versioned inputs.
  *
- * Inputs are pinned in scripts/pi-runtime/lock.json:
+ * Inputs are pinned in scripts/cortex-runtime/lock.json:
  *   - upstream Pi source tar.gz (sha256)
- *   - scripts/pi-runtime/engine.patch (sha256)
+ *   - scripts/cortex-runtime/engine.patch (sha256)
  *   - @earendil-works/pi-ai npm tarball (sha512 SRI)
  *
  * The build always starts from a fresh os.tmpdir() tree, verifies every hash
@@ -21,11 +21,11 @@
  * and extension schema runtime.
  *
  * Short usage:
- *   node scripts/build-pi-runtime.mjs [--offline] [--cache-dir DIR]
+ *   node scripts/build-cortex-runtime.mjs [--offline] [--cache-dir DIR]
  *     [--source-archive FILE] [--catalog-archive FILE]
  *     [--out-dir DIR] [--lock FILE] [--keep]
  *
- * See scripts/pi-runtime/README.md for details.
+ * See scripts/cortex-runtime/README.md for details.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -38,8 +38,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export const REPO_ROOT = path.resolve(HERE, '..');
-export const DEFAULT_LOCK_PATH = path.join(REPO_ROOT, 'scripts', 'pi-runtime', 'lock.json');
-export const DEFAULT_CACHE_DIR = path.join(REPO_ROOT, '.cache', 'pi-runtime');
+export const DEFAULT_LOCK_PATH = path.join(REPO_ROOT, 'scripts', 'cortex-runtime', 'lock.json');
+export const DEFAULT_CACHE_DIR = path.join(REPO_ROOT, '.cache', 'cortex-runtime');
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, 'runtime');
 export const RPC_BUNDLE_REL = path.join('packages', 'coding-agent', 'dist', 'bundle');
 export const RPC_ENTRY_REL = path.join(RPC_BUNDLE_REL, 'rpc-entry.js');
@@ -47,7 +47,7 @@ export const CATALOG_DATA_REL = path.join('packages', 'ai', 'src', 'providers', 
 // Runtime support packages that downstream packaging copies from the output
 // root into the app's core node_modules. Only these two are staged.
 export const SUPPORT_PACKAGES = ['jiti', 'typebox'];
-export const RPC_SMOKE_COMMAND = 'pi-runtime-smoke';
+export const RPC_SMOKE_COMMAND = 'cortex-runtime-smoke';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const COMMIT_RE = /^[0-9a-f]{40}$/;
@@ -66,7 +66,7 @@ function fail(message) {
 }
 
 function log(message) {
-  console.log(`[pi-runtime] ${message}`);
+  console.log(`[cortex-runtime] ${message}`);
 }
 
 function assertObject(value, label) {
@@ -248,7 +248,7 @@ export function verifyIntegrity(filePath, integrity) {
 }
 
 /**
- * Read and validate scripts/pi-runtime/lock.json. Unknown keys are rejected so
+ * Read and validate scripts/cortex-runtime/lock.json. Unknown keys are rejected so
  * a drifted schema cannot silently weaken the pinned inputs.
  */
 export function loadLock(lockPath = DEFAULT_LOCK_PATH) {
@@ -651,18 +651,18 @@ function rpcSmokeExtensionSource() {
   return String.raw`
 import { Type } from "typebox";
 
-const marker: string = "pi-runtime-smoke";
+const marker: string = "cortex-runtime-smoke";
 const schema = Type.Object({ smoke: Type.Boolean() });
 const description = "Pinned runtime smoke " + schema.type;
 const handler = async () => {};
 
-export default function (pi: any) {
-  if (!pi || typeof pi.registerCommand !== "function") {
+export default function (engine: any) {
+  if (!engine || typeof engine.registerCommand !== "function") {
     throw new Error("extension API has no registerCommand");
   }
   // Cover the two common registration shapes; get_commands decides.
-  try { pi.registerCommand(marker, { description, handler }); } catch {}
-  try { pi.registerCommand({ name: marker, invocationName: marker, description, handler }); } catch {}
+  try { engine.registerCommand(marker, { description, handler }); } catch {}
+  try { engine.registerCommand({ name: marker, invocationName: marker, description, handler }); } catch {}
 }
 `;
 }
@@ -895,7 +895,7 @@ export async function buildPiRuntime(options = {}) {
 
   let buildRoot;
   try {
-    buildRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-pi-runtime-'));
+    buildRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-runtime-'));
     const extractRoot = path.join(buildRoot, 'source');
     const catalogRoot = path.join(buildRoot, 'catalog');
 
@@ -1089,20 +1089,20 @@ export function parseArgs(argv = []) {
 
 export function usage() {
   return [
-    'Pinned Pi runtime build (ordinary upstream inputs; no profiles or user state).',
+    'Pinned Cortex runtime build (ordinary Pi upstream inputs; no profiles or user state).',
     '',
     'Usage:',
-    '  node scripts/build-pi-runtime.mjs [options]',
+    '  node scripts/build-cortex-runtime.mjs [options]',
     '',
     'Options:',
     '  --offline                 Never use the network. Requires cached or explicit',
     '                            archives and an npm cache (`npm ci --offline`).',
-    '  --cache-dir <dir>         Verified archive cache (default: .cache/pi-runtime).',
+    '  --cache-dir <dir>         Verified archive cache (default: .cache/cortex-runtime).',
     '  --source-archive <file>   Use an existing Pi source tar.gz (sha256 pinned).',
     '  --catalog-archive <file>  Use an existing pi-ai npm tgz (sha512 pinned).',
     '  --out-dir <dir>           Publish root (default: runtime). The bundle goes to',
     '                            <out-dir>/packages/coding-agent/dist/bundle.',
-    '  --lock <file>             Lock file (default: scripts/pi-runtime/lock.json).',
+    '  --lock <file>             Lock file (default: scripts/cortex-runtime/lock.json).',
     '  --keep                    Keep the fresh os.tmpdir() build tree.',
     '  -h, --help                Show this help.',
     '',
@@ -1143,9 +1143,9 @@ function isDirectInvocation() {
 if (isDirectInvocation()) {
   main().catch((error) => {
     if (error instanceof BuildError) {
-      console.error(`[pi-runtime] error: ${error.message}`);
+      console.error(`[cortex-runtime] error: ${error.message}`);
     } else {
-      console.error('[pi-runtime] unexpected error:', error);
+      console.error('[cortex-runtime] unexpected error:', error);
     }
     process.exitCode = 1;
   });
