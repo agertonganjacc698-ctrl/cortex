@@ -1,0 +1,33 @@
+{
+  "id": "v01-f6a838a-20261126",
+  "product_commit": "f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa",
+  "git_tree": "6436965d6e565777495668ec93e84e36603f4658",
+  "archive": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/source-f6a838a.tar",
+  "archive_sha256": "8ce2b8c58880720580251c79eab983dd199bc313ff026d14fc874d8c182fc89a",
+  "source_manifest": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/source-manifest.json",
+  "source_manifest_sha256": "0c30b2d26525ff18bed24a98a04d8f779b842f9e6ca4efa788a6b9ca47f5c0a4",
+  "restored_reference": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/restored",
+  "restoration_checker": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/check-restored.py",
+  "verification_log": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/verification.log",
+  "restoration_log": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/restore-check.log",
+  "planning_comparison": "/Users/zy/Desktop/cortex/.cache/v01-baseline-20261126/planning-comparison.json",
+  "tracked_entries": 5066,
+  "runtime_entries": 4535,
+  "verification_errors": 0,
+  "git_archive_crlf_conversion": [
+    "runtime/pi-test.bat",
+    "runtime/pi-test.ps1"
+  ],
+  "source_scope": "all git tracked files at fixed commit; no worktree edits or ignored/untracked files",
+  "input_status": {
+    "desktop_runtime_source": "tracked, fixed commit; bundle and dependencies must be freshly generated and validated",
+    "catalog": "lock.json SHA512 SRI; local .cache/github-runtime-ci/catalog.tgz matches, but local artifact is not candidate",
+    "runtime_dependencies": "runtime/package-lock.json, npm ci --ignore-scripts; generated node_modules and dist excluded",
+    "loader": "tracked unpatched SHA256 4a42a4b546aede9d1bc42b4595818e2dcfe06bbfde9c0ffd598c031df4d4b34b; CI script applies SHA256 verified compatibility patch in isolated copy",
+    "app_dependencies": "pnpm-lock.yaml, packageManager pnpm@11.20.0, Node 26.x; fresh frozen install required",
+    "node_darwin_arm64": "SHA256 dcee8564c1a9342f9594dd5e52d533894dfef6b85aa771bbbb870baa3c403235; no archive found in searched paths",
+    "cargo": "src-tauri/Cargo.lock tracked; platform toolchain and system SDK external",
+    "candidate": "not built or verified; B12 unmet"
+  },
+  "historical_artifacts_are_candidates": false
+}

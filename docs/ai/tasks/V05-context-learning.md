@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+本轮固定产品提交 `f6a838a`；领取后按 [V01 报告](../reports/V01-baseline.md) 与 [基线索引](../baselines/v01-2026-11-26.json) 恢复自己的隔离目录。只写本卡/本报告和隔离验证材料，不切换共享分支或改业务源码。V02/V03 未验的模型效果不得由本窗口推定通过；已明确的效果缺口与仅缺验证分开记录。
+
 每个执行身份获得任务所需的授权资料；完成或终止任务能形成经验证、可使用和可回退的经验。Profile 只要求数据/记忆/权限隔离，复用现有存储。失败记录可以形成教训，失败输出不能冒充正确知识。
 
 输入：[导图对齐](../reports/MINDMAP-ALIGNMENT.md)、[T007](../reports/T007-gemini.md)、PR2A2 的上下文子集证据。源码：`server/cortex-core.mjs`、`profile-handoff.mjs`、`memory-store.mjs`、`memory-autodream.mjs`、`learn.mjs`、`skill-curator.mjs`、`prompt-segments.mjs`、`context-compaction-controller.mjs`，以及实际调用到的 runtime 源码（先读其 AGENTS）。只写本卡报告及隔离验证材料。
@@ -29,3 +31,11 @@ node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-cortex-compres
 保存 `docs/ai/reports/V05-context-learning.md`：入口资料矩阵、五类资产状态、最小成功/失败证据及缺口。影响核心任务的资料缺失进入 PR6A 优先修；经验闭环进入 PR6B，逐类型明确本期改动和验收。未知能力先查消费者再定是否缺实现，不把所有缺口一律后置。
 
 没有可靠用例效果证据的候选保持未发布/未验证；不新增复杂记忆服务、全局跨 Profile 数据合并或自动模型训练。
+
+## 执行记录
+
+2026-11-26（Asia/Shanghai）：V05 窗口接手；共享分支 `codex/v01-v05-verification` 的 HEAD 为 `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`。工作区已有总控及其他窗口文档改动，保留不覆盖。归档与清单 SHA-256 核验通过，独立恢复 `/tmp/cortex-v05-gexb2grh/source`，5,066 项、0 错误；只写本卡、本报告及该隔离目录。runtime 重构建待总控放行，不读取活动源码变化。
+
+2026-11-26：首轮报告见 [V05-context-learning](../reports/V05-context-learning.md)，待总控审查；B02/B03/B07 未完整通过。隔离根依赖安装退出 0；控制器/分段 12 项通过，记忆组合因 runtime `typebox` 缺失退出 1（6 项通过、1 文件未运行）；合成记忆快照与回退通过但不证明实际模型学习效果。runtime 构建和完整复验等待总控放行；未改产品源码。遗留目录 `/tmp/cortex-v05-gexb2grh`，无本任务服务或进程。
+
+2026-11-26：总控放行后本隔离目录 runtime 准备退出 0；原两组测试分别 35/35、26/26 通过。真实 Core + 假引擎受控对照证明 alpha 普通聊天注入 alpha 记忆、beta 对照注入 beta；alpha Goal 规划与执行未自动收到 alpha 合成事实。尚未复现核心任务失败，P1 待判定；详见报告补验节。没有本任务遗留服务，隔离目录和日志保留。

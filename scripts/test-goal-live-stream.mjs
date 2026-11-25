@@ -179,9 +179,22 @@ rl.on('line', async (line) => {
         { title: '阶段二：写入产物并完成修复', description: '写入 step2.txt 并汇报', priority: 'high', dependsOn: [0] },
       ],
     };
+    if (String(process.env.CORTEX_SESSION_ID || '').startsWith('sess-r01-')) {
+      plan.acceptance = process.env.CORTEX_SESSION_ID === 'sess-r01-weak'
+        ? [{ description: '交付说明', type: 'deliverable_ready' }]
+        : [];
+      plan.tasks = [{ title: '交付报告', description: '生成 report.txt', dependsOn: [] }];
+    }
     const json = JSON.stringify(plan);
     emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: json } });
     emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: json }] } });
+    emit({ type: 'agent_settled' });
+    return;
+  }
+
+  if (String(process.env.CORTEX_SESSION_ID || '').startsWith('sess-r01-')) {
+    const text = '报告已经生成并确认内容正确。这是一段足够长的交付自述，用于验证不存在的文件不能自动通过验收。The report is supposedly complete and correct.';
+    emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } });
     emit({ type: 'agent_settled' });
     return;
   }
@@ -532,6 +545,58 @@ async function main() {
     );
     assert.equal(askBlocked.stopReasonCode, 'interactive_approval_required');
     sseAsk.close();
+
+    // Both a generated legacy weak criterion and the empty fallback must
+    // execute autonomously, then await final review despite the absent file.
+    for (const [sessionId, approved, expectedType, expectedStatus] of [
+      ['sess-r01-weak', true, 'deliverable_ready', 'completed'],
+      ['sess-r01-fallback', false, 'manual', 'blocked'],
+      ['sess-r01-edit', null, 'manual', 'paused'],
+      ['sess-r01-cancel', null, 'manual', 'cancelled'],
+    ]) {
+      const response = await fetch(`${baseUrl}/api/runs?profile=default`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'goal', prompt: '生成 report.txt', sessionId, workspacePath: workspace, autoStart: true, permissionMode: 'smart' }),
+      });
+      assert.equal(response.status, 200);
+      const id = (await response.json()).run.id;
+      const run = await waitUntil(async () => {
+        const value = await fetch(`${baseUrl}/api/runs/${id}?profile=default`).then((r) => r.json());
+        return value.run?.status === 'awaiting_review' ? value.run : null;
+      }, `${sessionId} final review`);
+      assert.equal(run.approvedPlanVersion, null);
+      assert.equal(run.plan.tasks[0].status, 'completed');
+      assert.equal(run.verification.status, 'manual');
+      assert.equal(run.verification.checks[0].type, expectedType);
+      assert.equal(fs.existsSync(path.join(workspace, 'report.txt')), false);
+      if (approved === null) {
+        const action = sessionId.endsWith('edit') ? 'goal' : 'cancel';
+        const changed = await fetch(`${baseUrl}/api/runs/${id}/${action}?profile=default`, {
+          method: action === 'goal' ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action === 'goal' ? { goalDescription: '更新后的目标' } : {}),
+        });
+        assert.equal(changed.status, 200);
+        const updated = (await changed.json()).run;
+        assert.equal(updated.status, expectedStatus);
+        if (action === 'goal') {
+          assert.equal(updated.goal.version, run.goal.version + 1);
+          assert.equal(updated.verification, null);
+        }
+        const late = await fetch(`${baseUrl}/api/runs/${id}/review?profile=default`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approved: true, note: '过期确认' }),
+        });
+        assert.equal(late.status, 409);
+        continue;
+      }
+      const review = await fetch(`${baseUrl}/api/runs/${id}/review?profile=default`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved, note: '受控测试确认', goalVersion: run.goal.version, planVersion: run.plan.version, verification: run.verification }),
+      });
+      assert.equal(review.status, 200);
+      assert.equal((await review.json()).run.status, expectedStatus);
+    }
 
     console.log('GOAL_LIVE_STREAM_E2E_PASSED');
     console.log(

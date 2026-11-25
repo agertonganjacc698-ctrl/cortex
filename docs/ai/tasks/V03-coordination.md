@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+本轮固定产品提交 `f6a838a`，按 [V01 报告](../reports/V01-baseline.md) 与 [基线索引](../baselines/v01-2026-11-26.json) 恢复自己的隔离目录。先做调用链与场景设计；V02 完成首轮依赖/运行时准备后，由总控放行本窗口重构建。活动仓库只写本卡与本报告，不切换共享分支、不改业务源码。
+
 证明主 Agent 自执行、专业 Profile、Subagent 和授权外部执行者能按任务关系衔接；核查真实父子任务、当前尝试、产物、验收与取消/恢复，不把只读聚合页等同统一执行核心。专业 Profile 禁止外调；内部 A→B→A 保留。专家团是现有 Profile 的临时专业分工。
 
 输入：[PR2B](../reports/PR2B-handoff-review-authorization.md)、[PR3C](../reports/PR3C-handoff-task-trace.md)、[PR3C2](../reports/PR3C2-handoff-provenance.md)、[追踪契约](../TRACE-CONTRACT.md)、[导图对齐](../reports/MINDMAP-ALIGNMENT.md)。
@@ -35,3 +37,13 @@ node --import ./scripts/runtime-deps-hook.mjs --test scripts/test-staged-workflo
 保存 `docs/ai/reports/V03-coordination.md`，按入口给共同契约映射、每条组合用例的实际证据和最小断点。明确区分“代码已证实缺下游依赖更新”与“端到端影响已复现”。局部修复进入 PR4A；主 Agent 临时专业调度的必要接线进入 PR4B；已有 PR3C 只复验，不重复开发。
 
 候选不足不阻塞静态/受控核查。无关的通用调度框架、独立专家团管理产品、全库存储迁移不进入本卡。
+
+## 执行记录（2026-11-26）
+
+开始：V03 窗口；HEAD `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`，分支 `codex/v01-v05-verification`。共享文档及任务卡已有未提交改动，保留原状；本窗口仅写本卡、同名报告及专属隔离验证材料。独立恢复目录 `/var/folders/8j/zbmmqs9s4qj5ntw8tg6_xwkh0000gn/T/cortex-v03-work.wepebMFW/source`；V01 归档与清单 SHA-256 校验通过，5066 项校验零错误。先静态核查及安全的定向测试，依赖安装与 runtime 重构建等待总控放行。
+
+首轮交付：[V03 报告](../reports/V03-coordination.md)。发现动态追加任务可使原汇总先运行，建议 P1，未改源码；隔离测试 57/57，另有定向复现 2/2 与义务单元 1/1。缺 `ws`/`typebox`，完整宿主交接、外调与 Subagent 未验，依赖准备等待总控放行；真实模型、原生候选与用户接受均未验。无遗留服务；独立目录及日志保留。下一步按报告复跑受阻场景并由总控审查。
+
+总控放行根依赖后：隔离 `pnpm install --frozen-lockfile --ignore-scripts` 退出 0；第一组复测 16/16、第二组 21/21、额外宿主义务 2/2 通过；第三组 2 项通过、2 个文件因 runtime `typebox` 缺失未运行。详情见报告末节。runtime 准备仍等待放行。
+
+总控放行 runtime 后：独立准备/构建退出 0，第三组复测 30/30、退出 0；具体命令、日志和测试边界见报告末节。无遗留构建或测试进程；真实模型、原生候选、真实工具型 Subagent 及部分跨入口恢复仍未验。动态依赖断点未修复，待总控审查。

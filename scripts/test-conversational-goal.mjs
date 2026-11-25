@@ -83,7 +83,7 @@ function makeDirectGoalRun(store, wsDir, overrides = {}) {
   return store.getRun(record.id);
 }
 
-test('Conversational Goal executes and completes via deliverable_ready without approvedPlanVersion or fake authorization', async () => {
+test('Conversational Goal executes without plan approval and awaits review for deliverable_ready', async () => {
   const wsDir = makeTempDir();
   const store = createRunStore(makeTempDir('cortex-store-'));
   const seeded = makeDirectGoalRun(store, wsDir, { permissionMode: 'smart' });
@@ -111,11 +111,12 @@ test('Conversational Goal executes and completes via deliverable_ready without a
   const finalRun = store.getRun(seeded.id);
 
   assert.deepEqual(dispatched, ['t1', 't2']);
-  assert.equal(finalRun.status, 'completed');
+  assert.equal(finalRun.status, 'awaiting_review');
   assert.equal(finalRun.approvedPlanVersion, null);
   assert.equal(finalRun.authorization, null);
-  assert.equal(finalRun.verification?.status, 'passed');
-  assert.equal(finalRun.completionReport?.completedWork?.length, 2);
+  assert.equal(finalRun.verification?.status, 'manual');
+  assert.equal(finalRun.verification.checks[0].status, 'manual');
+  assert.equal(finalRun.plan.tasks.filter((task) => task.status === 'completed').length, 2);
 });
 
 test('Conversational Goal respects ask permission mode and never silently escalates to full', async () => {
@@ -256,7 +257,8 @@ test('Pause stops new dispatch and resume preserves already-completed tasks with
   });
   await executor.execute(seeded.id);
   const doneRun = store.getRun(seeded.id);
-  assert.equal(doneRun.status, 'completed');
+  assert.equal(doneRun.status, 'awaiting_review');
+  assert.equal(doneRun.verification.status, 'manual');
   // t1 ran exactly once; only the interrupted t2 was re-dispatched.
   assert.deepEqual(executed, ['t1', 't2', 't2']);
 });

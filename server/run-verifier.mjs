@@ -817,7 +817,9 @@ async function verifyOne(criterion, workspace, options) {
               ? `交付内容缺少关键项「${keyword}」`
               : `已完成全部 ${tasks.length} 步，产出内容 ${combinedOutput.length} 字符`,
       evidence: truncate(combinedOutput, 800),
-      status: passed ? 'passed' : 'failed',
+      // A self-reported deliverable can be ready for review, but cannot prove
+      // the requested outcome exists or is correct. Preserve readiness failures.
+      status: passed ? 'manual' : 'failed',
     };
   }
 

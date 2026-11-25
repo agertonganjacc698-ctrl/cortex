@@ -1,6 +1,6 @@
 # Cortex 当前接手交接
 
-2026-11-26（Asia/Shanghai）· 私有 GitHub 与基础 CI 已接入；BRAND-01 Cortex 自有命名已完成实现与回归，交付 PR #2；下一产品任务是 V01 内容与原生构建输入核验。当前状态看 [STATE](STATE.md)，已验证的工程结果见 [远端核验](reports/ENG-GITHUB-VERIFIED-2026-11-26.md)。
+2026-11-26（Asia/Shanghai）· 第一轮分窗执行和总控审计完成。V01 基线通过，V02–V05 首轮及补证收回；R01/R02 代码工程范围已接受，V06 本地混合 663/663 与代码提交远端 CI 通过。交付 [私有 PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3)，文档最终提交的检查及合并状态以该 PR 为准。负责人、未验项和下一阶段看 [STATE](STATE.md)；本轮不代表整版上线验收完成。
 
 ## 先读与生效边界
 
@@ -12,6 +12,8 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 - Bot 按已安排任务工作，手动启动，有有效任务才在 App 退出后保留后台；按成果类型验收。工程接入不等于产品签收。
 
 ## GitHub 真实状态
+
+本轮交付代码提交 `6e6550f58006d862d983c26be27eb6012f9ec475`，只包含 37 项已审核源码/测试/管理文件。[CI 45672382138](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45672382138) 已成功：运行时准备守卫 12/12、运行时及前端构建、核心 661 通过/2 macOS 专项跳过/0 失败。最终文档提交须再次查看 [PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3) 最新检查；不要沿用旧 SHA 绿灯直接合并。分支保持 private；未改分支保护套餐限制。
 
 当前品牌交付：用户确认 D013，仅改 Cortex 自有命名，继续复用底层。任务卡见 [BRAND-01](tasks/BRAND-01-cortex-naming.md)，来源及命名边界见 [运行时来源说明](../RUNTIME-PROVENANCE.md)。代码由 cortex_branding_code（6.1 Terra High）执行，总控审查并维护公共文档；代码提交 `8e033d8` 已通过本地测试及 [远端 CI](https://github.com/agertonganjacc698-ctrl/cortex/actions/runs/45663062453)。最新提交与合并状态看 [PR #2](https://github.com/agertonganjacc698-ctrl/cortex/pull/2)，这些结果不代替桌面或用户验收。
 
@@ -28,9 +30,15 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 
 ## 下一步
 
-1. 接手先 `git status`、核对 HEAD、远端和 [PR #2](https://github.com/agertonganjacc698-ctrl/cortex/pull/2) 的最新检查/合并记录，使用包含 BRAND-01 的最新 main。源码及已验范围见 [执行记录](reports/BRAND-01-2026-11-26.md)。此前工程文档 PR #1 已合并为 e5e1716；不能推送接管前旧 main，也不强推覆盖。
-2. 从最新 main 建 `codex/<task>-<name>` 分支领取 [V01](tasks/V01-baseline.md)，复用已建立的源码基线、runtime 准备及构建证据，补完整原生资源与候选输入核验；不重复引入平台或替换运行框架。
-3. 根据 V01 的实际内容输入分派 V02–V05；真实模型、桌面副作用与候选安装按具体任务范围执行。每个断点给复现、最小修复和复验标准，按范围估工期。
+本轮固定产品提交 `f6a838a1f0e3ad4efade24ab332e4a7aa839a1fa`，任务分支 `codex/v01-v05-verification`。V01 快照与全部首轮模块报告已收回，总控独占公共上下文与 Git 集成。具体回报和验收规则已写入 STATE；当前旧 worktree `/Users/zy/.claude/jobs/03b6b0a6/tmp/g1-worktree` 仍在 `21ce966`，不是本轮产品输入，不修改或清理。
+
+V01 源码基线已经总控独立审计通过，见 [报告](reports/V01-baseline.md) 与 [索引](baselines/v01-2026-11-26.json)；后续窗口从归档各自恢复，不直接共写 `.cache/v01-baseline-20261126/restored`。V02/V03 隔离运行时均已完成；V05 已放行准备，其他修复复用自己的已准备副本，不并发重构建。B12 完整候选尚未签收。
+
+最新修复：[R01](tasks/R01-goal-verification.md) 已阻断弱自述自动完成，绑定最终确认的版本与完整验收快照；[R02](tasks/R02-dynamic-dependencies.md) 已让原待执行下游等待新必要子任务。两者经总控独立复验、同一混合快照及代码提交远端门禁，见 [总控审计](reports/V00-control-audit-2026-11-26.md)。R01 两例测试覆盖误报已纠正并实际补测；不能引用早期报告冒充最终证据。V05 入口对照已收回，只确认宿主自动装配差异，不冒充真实模型效果。
+
+1. 接手先 `git status`、核对 HEAD、远端和 [PR #3](https://github.com/agertonganjacc698-ctrl/cortex/pull/3) 的最新检查/合并记录，使用包含本轮修复的最新 main；若 PR 尚未合并，先沿其交付分支完成门禁。BRAND-01 的 PR #2 与工程文档 PR #1 属前序交付，不能代替本轮输入。不能推送接管前旧 main，也不强推覆盖。
+2. 不重做已通过的 V01/R01/R02/V06。接手先读 PR #3 最新 CI/合并状态：未合并则完成该门禁；已合并从最新 main 领取下一张最小实施卡。不要只从旧 f6a838a 新建工作树遗漏本轮修复。
+3. V04 原 scratch 夹具缺历史生产者证据，不把失败升级为真实会话丢失，也不扩大跨工作区恢复。M3 后台/补跑按现有任务状态小步接线；V05 装配差异补入口证据后定局部修复。原生候选需新建任务和同版指纹，真实模型/安装操作按具体范围授权。
 4. 工程 Backlog：后续工具链维护时更新发出 Node.js 20 弃用警告的固定 Action SHA；本次 runner 已用 Node.js 24 运行且通过，与应用 Node 26 工具链分开。
 
 ## 输入、产物与回退
@@ -40,6 +48,7 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 - `.cache/engineering-integration-20261125-08a09d45/`：源码归档、manifest、原 Git bundle/状态；deferred-platforms 保存本轮撤回的云平台草稿。
 - `.cache/github-runtime-ci/`：隔离副本、下载、构建/测试日志、输入清单、排除的 fixture 副本及分支保护请求；原始附件仍在本机 sources，未上传。
 - `/tmp/cortex-brand-01-4DJpwC/`：本次命名调整的隔离核心测试副本与日志；它不是完整桌面候选。旧缓存路径保留，当前构建入口为 `scripts/build-cortex-runtime.mjs`，详见 [来源与入口映射](../RUNTIME-PROVENANCE.md)。
+- `.cache/v01-baseline-20261126/`：本轮固定源码归档/清单；`.cache/v00-audit-20261126/`：总控正反复验、提交清单；`/tmp/cortex-v06-integration-20261126/`：最终混合副本、manifest、663 项日志与前端产物。其他 V/R 临时目录看各自报告，均不进入源码提交。
 - 当前无持续本地测试服务或授权等待进程。云端 CI 的进度看对应 run；不把已结束的执行窗口列为仍运行。
 - 没有清理用户缓存、聊天或旧构建，未停止用户服务、替换安装包或调用真实模型。清理仍需用户另行同意。
 

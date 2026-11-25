@@ -1681,7 +1681,14 @@ export function createRunExecutor({
             : [];
         const tasksWithDiscovered =
           discoveredTasks.length > 0
-            ? [...updatedTasks, ...discoveredTasks]
+            ? [
+                ...updatedTasks.map((task) =>
+                  task.status === 'pending' && (task.dependsOn || []).includes(next.id)
+                    ? { ...task, dependsOn: [...task.dependsOn, ...discoveredTasks.map((item) => item.id)] }
+                    : task
+                ),
+                ...discoveredTasks,
+              ]
             : updatedTasks;
         const planVersionChanged =
           !isDirectGoalLatest &&
