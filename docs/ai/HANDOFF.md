@@ -27,7 +27,7 @@ AGENTS → [START](START.md) → [PROJECT](PROJECT.md) → [STATE](STATE.md) →
 ## 下一步可直接执行
 
 1. 解决 GitHub 空私有库创建；只读确认目标 owner/name 与 `private=true`。当前没有确认可用的远端，不先上传源码。
-2. 根据总报告核对首次完整源码提交；连接该 private origin，上传初始 `main` 和后续工程分支。不要强推覆盖已有内容。若创建时已有 README 等提交，先读差异再整合。
+2. 首次源码提交为 `a8c8db7`，后续工程文档沿当前 `codex/github-engineering` 继续记录。连接确认的 private origin 后，将当前工程分支上传为初始远端 `main`；本地 `main` 仍停留在旧 `21ce966b`，不要误推旧分支。不要强推覆盖已有内容。若创建时已有 README 等提交，先读差异再整合。
 3. 等待对应提交的 Actions 完成，修复真实失败，保留 run URL / SHA。若 OAuth 明确拒绝 workflow 写入，再按实际错误补授权，不提前扩权或抄出 token。
 4. 核实私有账号的保护规则支持；配置 `ci-gate`、禁止强推/删除，并验证。单人不要求作者无法提供的非作者批准。不支持服务器规则时如实标注人工门禁，不购买套餐、不公开仓库。
 5. ENG 接入稳定后开始 V01；复用已有源码备份/CI 证据，补完整原生构建输入与同版候选，再按依赖派发 V02–V05。

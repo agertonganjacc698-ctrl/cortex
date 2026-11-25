@@ -42,7 +42,7 @@
 
 ## 提交、远端与下一步
 
-本地完整源码基线保存在 `codex/github-engineering`，提交摘要 `chore: capture Cortex source baseline and GitHub engineering workflow`（确切 SHA 用 `git log -1` 读取）。尚未连接 origin 或推送；只有成功读回目标为 private 后才上传。私有库创建后以该确切提交实跑 Actions，核实保护规则支持并配置 `ci-gate`；不支持时记录人工约束，不把规则文档当服务端生效证据。
+本地完整源码基线保存在 `codex/github-engineering`，首次源码提交为 `a8c8db7`，摘要 `chore: capture Cortex source baseline and GitHub engineering workflow`；后续文档提交沿同一工程分支记录。尚未连接 origin 或推送；只有成功读回目标为 private 后才上传。私有库创建后以该确切提交实跑 Actions，核实保护规则支持并配置 `ci-gate`；不支持时记录人工约束，不把规则文档当服务端生效证据。
 
 电脑操作执行窗口已按用户指定创建，标题“Cortex 私有 GitHub 接入”，模型 GPT-6.1 Terra High；该窗口报告 IAB/Chrome 不可用且仓库仍 404，任务已结束，不是仍在后台重试。没有请求购买套餐或将仓库公开。
 
